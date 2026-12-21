@@ -43,6 +43,7 @@ def sign(blk: str) -> int:
         "signed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "files": {p.relative_to(ROOT).as_posix(): sha256(p) for p in files},
     }
+    LOCK.parent.mkdir(exist_ok=True)
     LOCK.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     print(f"signed {len(files)} files for {blk}")
     return PASS

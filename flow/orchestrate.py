@@ -33,7 +33,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lock  # noqa: E402
-from common import (ERROR, FAIL, INCONCLUSIVE, PASS, ROOT, RUNS, SKIPPED, FlowError, agent_env, block_dir,  # noqa: E402
+from common import (ERROR, FAIL, INCONCLUSIVE, PASS, ROOT, RUNS, SKIPPED, TOOL, FlowError, agent_env, block_dir,  # noqa: E402
                     constraints, main_guard, sha256)
 from membank import Bank  # noqa: E402
 
@@ -113,7 +113,7 @@ def load(blk: str) -> dict:
 
 
 def save(blk: str, state: dict) -> None:
-    STATE.mkdir(exist_ok=True)
+    STATE.mkdir(parents=True, exist_ok=True)
     tmp = STATE / f"{blk}.tmp"
     tmp.write_text(json.dumps(state, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     tmp.replace(STATE / f"{blk}.json")
@@ -225,7 +225,7 @@ def choose(blk: str, cfg: dict, state: dict, upto: str | None = None) -> tuple[s
 
 # ---------------------------------------------------------------- doing the work
 def run_role(role: str, blk: str) -> int:
-    return subprocess.run([sys.executable, str(ROOT / "flow" / "dispatch.py"), role, "--blk", blk], cwd=ROOT).returncode
+    return subprocess.run([sys.executable, str(TOOL / "flow" / "dispatch.py"), role, "--blk", blk], cwd=ROOT).returncode
 
 
 def run_gate(gate: str, blk: str) -> tuple[int, dict]:
@@ -233,8 +233,8 @@ def run_gate(gate: str, blk: str) -> tuple[int, dict]:
     name, log = f"{gate.replace('G', 'gate')}-{blk}", RUNS / "gates.jsonl"
     read = lambda: [x for x in log.read_text(encoding="utf-8").splitlines() if x.strip()] if log.is_file() else []  # noqa: E731
     before = len(read())
-    code = subprocess.run([sys.executable, str(ROOT / "flow" / "digest.py"), name, "--", sys.executable,
-                           str(ROOT / "flow" / "gate.py"), gate, blk], cwd=ROOT).returncode
+    code = subprocess.run([sys.executable, str(TOOL / "flow" / "digest.py"), name, "--", sys.executable,
+                           str(TOOL / "flow" / "gate.py"), gate, blk], cwd=ROOT).returncode
     new = [g for g in map(json.loads, read()[before:]) if g["block"] == blk and g["gate"] == gate]
     # A gate that died before giving a verdict (a missing tool, a crash) says nothing about the design.
     return (code, new[-1]["checks"]) if new else (ERROR, {})
@@ -385,6 +385,8 @@ def retry(blk: str) -> int:
 
 def show(blks: list[str]) -> int:
     code = PASS
+    if (RUNS / "job.json").is_file():
+        print("a job is out with an agent right now; some files are hidden, so the picture below may be off\n")
     for blk in blks:
         try:
             cfg, state = settings(blk), load(blk)

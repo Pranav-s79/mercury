@@ -16,8 +16,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lock  # noqa: E402
 import sim  # noqa: E402
-from common import (ERROR, FAIL, INCONCLUSIVE, NAMES, PASS, ROOT, RUNS, SKIPPED, append_jsonl, block_dir,  # noqa: E402
-                    combine, constraints, main_guard, rtl_files, tree_hash)
+from common import (ERROR, FAIL, INCONCLUSIVE, NAMES, PASS, ROOT, RUNS, SKIPPED, TOOL, append_jsonl, block_dir,  # noqa: E402
+                    combine, constraints, main_guard, rtl_dir, rtl_files, tree_hash)
 
 
 def contract_ok(blk: str) -> int:
@@ -31,7 +31,7 @@ def contract_ok(blk: str) -> int:
 
 
 def mutation(blk: str) -> int:
-    return subprocess.run([sys.executable, str(ROOT / "flow" / "mutate.py"), blk], cwd=ROOT).returncode
+    return subprocess.run([sys.executable, str(TOOL / "flow" / "mutate.py"), blk], cwd=ROOT).returncode
 
 
 def pd_checks(blk: str) -> int:
@@ -76,7 +76,7 @@ def save_best(blk: str) -> None:
     base, best = block_dir(blk), RUNS / "best" / blk
     shutil.rmtree(best, ignore_errors=True)
     for part in ("rtl", "tb"):
-        shutil.copytree(base / part, best / part, ignore=shutil.ignore_patterns("__pycache__", "sim_build"))
+        shutil.copytree(rtl_dir(blk) if part == "rtl" else base / part, best / part, ignore=shutil.ignore_patterns("__pycache__", "sim_build"))
     if (base / "pd" / "config.mk").is_file():
         (best / "pd").mkdir(parents=True)
         shutil.copy2(base / "pd" / "config.mk", best / "pd" / "config.mk")
@@ -113,7 +113,7 @@ def main() -> int:
     print(f"{gate} {blk}: {NAMES[code]} (" + ", ".join(f"{n} {NAMES[c]}" for n, c in results) + ")")
     append_jsonl(RUNS / "gates.jsonl", {"run_id": os.environ.get("AGENTFLOW_RUN_ID"), "block": blk, "gate": gate,
                                         "exit_code": code, "checks": dict(results),
-                                        "rtl": tree_hash(rtl_files(block_dir(blk) / "rtl"))})
+                                        "rtl": tree_hash(rtl_files(rtl_dir(blk)))})
     if code == PASS and gate in ("G1", "G3"):
         save_best(blk)
     return code

@@ -24,11 +24,12 @@ import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (ERROR, FAIL, INCONCLUSIVE, PASS, ROOT, RUNS, FlowError, append_jsonl, bench_files,  # noqa: E402
+from common import (ERROR, FAIL, HIDDEN, INCONCLUSIVE, PASS, ROOT, RUNS, TOOL, FlowError, append_jsonl, bench_files,  # noqa: E402
                     block_dir, main_guard, new_run)
 from membank import Bank  # noqa: E402
 
-ROLES = ROOT / "flow" / "roles"
+ROLES = TOOL / "flow" / "roles"
+PERSONAL = Path.home() / ".config" / "agentflow" / "tiers.toml"
 LEDGER_CAP, FULL_CAP, PREFIX_CAP = 6000, 200_000, 12_000  # chars (prefix ~3K tokens)
 MEMORY_LINES = 200
 
@@ -44,7 +45,7 @@ def read_role(role: str, blk: str) -> tuple[dict, str]:
     for line in head.strip().splitlines():
         key, _, value = line.partition(":")
         meta[key.strip()] = value.strip()
-    for key in ("writes", "reads"):
+    for key in ("writes", "reads", "hides"):
         meta[key] = [p.strip() for p in meta.get(key, "").split(",") if p.strip()]
     meta["writes"].append(f"memory/{role}.md")
     meta["max_turns"] = int(meta.get("max_turns", 40))
@@ -52,7 +53,19 @@ def read_role(role: str, blk: str) -> tuple[dict, str]:
 
 
 def load_tiers() -> dict:
-    return tomllib.loads((ROOT / "flow" / "tiers.toml").read_text(encoding="utf-8"))
+    """Which workers exist is personal: a project repo can never supply a command to run."""
+    path = PERSONAL if ROOT != TOOL and PERSONAL.is_file() else TOOL / "flow" / "tiers.toml"
+    return tomllib.loads(path.read_text(encoding="utf-8"))
+
+
+def independence() -> str:
+    """agent: tests and RTL come from separate agents that cannot see each other's work; a different family
+    is preferred. family: a different family is required."""
+    path = ROOT / "agentflow.toml"
+    value = tomllib.loads(path.read_text(encoding="utf-8")).get("independence", "agent") if path.is_file() else "agent"
+    if value not in ("agent", "family"):
+        raise FlowError(f"agentflow.toml: independence must be agent or family, not {value!r}")
+    return value
 
 
 def runs_log() -> list[dict]:
@@ -139,6 +152,7 @@ def resolve(role: str, meta: dict, blk: str, tier: str, forced: str | None, need
     tiers = load_tiers()
     if tier not in tiers["tiers"]:
         raise FlowError(f"unknown tier {tier!r}")
+    forced = forced or os.environ.get("WORKER") or None  # make go WORKER=session
     names = [forced] if forced else tiers["tiers"][tier]
     avoid = None
     if meta.get("independent_of"):
@@ -147,6 +161,7 @@ def resolve(role: str, meta: dict, blk: str, tier: str, forced: str | None, need
         author = [r for r in runs_log() if r["block"] == blk and any(p.startswith(rtl) for p in r.get("changed", []))]
         if author:
             avoid = author[-1]["family"]
+    second_best = None
     for name in names:
         backend = tiers["backends"].get(name)
         if backend is None:
@@ -156,16 +171,20 @@ def resolve(role: str, meta: dict, blk: str, tier: str, forced: str | None, need
             reason = f"too small for this job (about {need} tokens before any work)"
         if reason is None and avoid and backend["family"] == avoid:
             reason = f"family {avoid} wrote the current {meta['independent_of']}"
+            second_best = second_best or (name, backend)
         print(f"backend {name}: {'usable' if reason is None else 'skip, ' + reason}")
         if reason is None:
             return name, backend
+    if second_best and independence() == "agent":
+        print(f"no other family available: {second_best[0]} runs as a separate agent that cannot see the other's work")
+        return second_best
     hint = f" (must differ from family {avoid})" if avoid else ""
     raise FlowError(f"no usable backend for role {role} in tier {tier}{hint}; never falling back to the same family")
 
 
 def build_argv(backend: dict, max_turns: int, prompt: str) -> tuple[list[str], str | None]:
     model = backend.get("model", "")
-    argv = [part.replace("{model}", model).replace("{max_turns}", str(max_turns)) for part in backend["cmd"]]
+    argv = [part.replace("{tool}", str(TOOL)).replace("{model}", model).replace("{max_turns}", str(max_turns)) for part in backend["cmd"]]
     if model:
         argv += [a.replace("{model}", model) for a in backend.get("model_args", [])]
     argv += load_tiers().get("cli_args", {}).get(backend["cli"], [])
@@ -187,7 +206,8 @@ def context(role: str, meta: dict, body: str, blk: str, memory: str) -> str:
     cons = (block_dir(blk) / "constraints.toml").read_text(encoding="utf-8")
     # T0: pinned, identical bytes on every run of this role and block, so it caches.
     prefix = (f"# agentflow: role {role}, block {blk}\n"
-              "Follow AGENTS.md in the bench root; its hard rules override everything below.\n\n"
+              + (f"The hard rules below override everything else.\n\n{(TOOL / 'AGENTS.md').read_text(encoding='utf-8')}\n"
+                 if ROOT != TOOL else "Follow AGENTS.md in the bench root; its hard rules override everything below.\n\n") +
               f"## Role\n{body}\n\n## You may write only\n" + "\n".join(f"- {w}" for w in meta["writes"])
               + f"\n\n## Constraints (designs/{blk}/constraints.toml)\n{cons}\n")
     if len(prefix) > PREFIX_CAP:
@@ -281,6 +301,27 @@ def run_cli(argv: list[str], stdin: str | None, env: dict, timeout: int) -> tupl
         return out or "", (err or "") + "\ntimeout", None, True
 
 
+def hide(patterns: list[str]) -> None:
+    """Move files a role must not see out of its way. ponytail: hidden, not locked away; an agent that goes
+    looking in runs/.hidden breaks rule 2. Use a container per role if that ever happens."""
+    for path in sorted({f for p in patterns for f in (ROOT.glob(f"{p}**/*") if p.endswith("/") else ROOT.glob(p)) if f.is_file()}):
+        dest = HIDDEN / path.relative_to(ROOT)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(path, dest)
+
+
+def unhide(keep: Path) -> None:
+    """Put them back. Anything written in their place meanwhile is kept aside: the original wins."""
+    for path in [f for f in HIDDEN.rglob("*") if f.is_file()] if HIDDEN.is_dir() else []:
+        home = ROOT / path.relative_to(HIDDEN)
+        if home.exists():
+            (keep / path.relative_to(HIDDEN)).parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(home, keep / path.relative_to(HIDDEN))
+        home.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(path, home)
+    shutil.rmtree(HIDDEN, ignore_errors=True)
+
+
 def one_at_a_time():
     """The bounds check cannot tell two runs' writes apart, so only one run may be active.
     ponytail: one lock for the bench; give each lane its own clone if parallel runs are wanted."""
@@ -300,7 +341,7 @@ def dispatch(args: argparse.Namespace) -> int:
     tier = pick_tier(args.role, meta, blk, args)
     prompt = context(args.role, meta, body, blk, args.memory)
     need = job_tokens(blk, prompt)
-    if not (args.tier or args.backend):
+    if not (args.tier or args.backend or os.environ.get("WORKER")):
         start, tier = tier, route(args.role, blk, tier, need)
         if tier != start:
             print(f"moved up from {start} to {tier}: the job is too big for, or keeps filling, {start} workers")
@@ -316,10 +357,15 @@ def dispatch(args: argparse.Namespace) -> int:
     lock = one_at_a_time()  # noqa: F841  keep the handle alive
     run_id, folder = new_run(f"{args.role}-{blk}")
     (folder / "prompt.md").write_text(prompt, encoding="utf-8")
+    unhide(folder / "reverted")  # left over if an earlier run was killed
     before, start = snapshot(), time.monotonic()
     env = os.environ | cli_env(backend, meta) | {"AGENTFLOW_ROLE": args.role, "AGENTFLOW_BLK": blk,
-                                                 "AGENTFLOW_RUN_ID": run_id}
-    stdout, stderr, cli_code, timed_out = run_cli(argv, stdin, env, args.timeout)
+                                                 "AGENTFLOW_RUN_ID": run_id, "AGENTFLOW_TIER": tier}
+    try:
+        hide(meta["hides"])
+        stdout, stderr, cli_code, timed_out = run_cli(argv, stdin, env, args.timeout)
+    finally:
+        unhide(folder / "reverted")
     wall = round(time.monotonic() - start, 1)
     (folder / "transcript.txt").write_text(stdout, encoding="utf-8")
     (folder / "stderr.txt").write_text(stderr, encoding="utf-8")
@@ -338,8 +384,8 @@ def dispatch(args: argparse.Namespace) -> int:
     if mem.is_file() and len(mem.read_text(encoding="utf-8").splitlines()) > MEMORY_LINES:
         reasons.append("memory_over_cap")
     if meta.get("check") and not timed_out:  # the script judges, not the agent's word
-        res = subprocess.run([sys.executable, str(ROOT / "flow" / "digest.py"), f"{meta['check']}-{blk}", "--",
-                              sys.executable, str(ROOT / "flow" / "sim.py"), meta["check"], blk], cwd=ROOT)
+        res = subprocess.run([sys.executable, str(TOOL / "flow" / "digest.py"), f"{meta['check']}-{blk}", "--",
+                              sys.executable, str(TOOL / "flow" / "sim.py"), meta["check"], blk], cwd=ROOT)
         if res.returncode != PASS:
             reasons.append(f"check_failed:{meta['check']}")
     used = usage(backend.get("usage"), stdout)

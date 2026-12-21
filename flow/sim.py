@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -17,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import (ERROR, FAIL, INCONCLUSIVE, PASS, ROOT, SKIPPED, FlowError, block_dir, combine,  # noqa: E402
-                    constraints, is_package, main_guard, new_run, rtl_files)
+                    constraints, is_package, main_guard, new_run, rtl_dir, rtl_files)
 
 
 def run_dir(name: str) -> Path:
@@ -42,9 +43,9 @@ def tag(params: dict) -> str:
 
 
 def need_rtl(blk: str, rtl: Path | None) -> list[Path] | None:
-    files = rtl_files(rtl or block_dir(blk) / "rtl")
+    files = rtl_files(rtl or rtl_dir(blk))
     if not files:
-        print(f"skipped: no .sv/.v files in {(rtl or block_dir(blk) / 'rtl')}")
+        print(f"skipped: no .sv/.v files in {(rtl or rtl_dir(blk))}")
         return None
     return files
 
@@ -157,17 +158,20 @@ def formal(blk: str) -> int:
     if not scripts:
         print(f"skipped: no .sby in designs/{blk}/sva/")
         return SKIPPED
-    if not rtl_files(block_dir(blk) / "rtl"):
+    if not rtl_files(rtl_dir(blk)):
         print(f"error: designs/{blk}/sva has .sby files but rtl/ is empty")
         return ERROR
     out, codes = run_dir("formal"), []
+    # Run on a copy, so ../rtl/ in a .sby file resolves even while the RTL is hidden from its author.
+    shutil.copytree(block_dir(blk) / "sva", out / "src" / "sva", dirs_exist_ok=True)
+    shutil.copytree(rtl_dir(blk), out / "src" / "rtl", dirs_exist_ok=True)
     for script in scripts:
         if re.search(r"^\s*(\w+:\s*)?mode\s+prep\b", script.read_text(encoding="utf-8"), re.M):
             print(f"error: {script.name} uses mode prep, which proves nothing")
             codes.append(ERROR)
             continue
         prefix = out / f"formal_{script.stem}"
-        code = subprocess.run(["sby", "-f", "--prefix", str(prefix), script.name], cwd=script.parent).returncode
+        code = subprocess.run(["sby", "-f", "--prefix", str(prefix), script.name], cwd=out / "src" / "sva").returncode
         workdirs = [d for d in out.glob(f"formal_{script.stem}*") if (d / "status").is_file()]
         if not workdirs:
             print(f"formal {script.name}: no status file (sby exit {code})")

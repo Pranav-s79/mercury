@@ -1,0 +1,4 @@
+# Marks this folder as an agentflow project. Shared by the team.
+# The RTL and its tests always come from separate agents that cannot see each other's work.
+# "agent": prefer a different model family, accept the same one.  "family": insist on a different one.
+independence = "agent"

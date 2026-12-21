@@ -11,7 +11,8 @@ SEED_VAR=GPL_RANDOM_SEED   # global placement seed, documented in this image's s
 blk=${1:?usage: run_orfs.sh <blk> [seed] [pd-level]}
 seed=${2:-1}
 level=${3:-1}
-bench=$(cd "$(dirname "$0")/.." && pwd)
+tool=$(cd "$(dirname "$0")/.." && pwd)
+bench=$PWD   # the project; make and digest.py run from its root
 design=$bench/designs/$blk
 pd=$design/pd
 py=${VENV:-/opt/agentflow-venv}/bin/python3
@@ -37,7 +38,7 @@ read -r top period < <("$py" -c "import tomllib,sys; c=tomllib.load(open(sys.arg
 print(c['design']['top'], c['pd']['clock_period_ns'])" "$design/constraints.toml")
 for f in config.mk constraint.sdc; do
     [ -f "$pd/$f" ] || sed "s/__BLK__/$blk/g; s/__TOP__/$top/g; s/__PERIOD__/$period/g" \
-        "$bench/env/orfs/$f.tmpl" > "$pd/$f"
+        "$tool/env/orfs/$f.tmpl" > "$pd/$f"
 done
 
 out=${AGENTFLOW_RUN_DIR:-$bench/runs/pd-$blk-$(date -u +%Y%m%dT%H%M%SZ)}/orfs-s$seed

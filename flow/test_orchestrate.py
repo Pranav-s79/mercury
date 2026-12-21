@@ -7,7 +7,7 @@ HERE = Path(__file__).resolve().parent
 T = Path(tempfile.mkdtemp()); shutil.copytree(HERE, T / "flow", ignore=shutil.ignore_patterns("state", "__pycache__"))
 (T / "runs").mkdir(); (T / "docs/adr").mkdir(parents=True)
 subprocess.run("git init -q && git config user.name ana", shell=True, cwd=T, check=True)
-sys.path.insert(0, str(T / "flow")); os.environ.pop("AGENTFLOW_ROLE", None)
+os.chdir(T); sys.path.insert(0, str(T / "flow")); os.environ.pop("AGENTFLOW_ROLE", None)
 import lock, orchestrate as o
 from common import FlowError, append_jsonl
 assert o.ROOT == T

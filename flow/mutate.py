@@ -19,7 +19,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ERROR, FAIL, INCONCLUSIVE, PASS, SKIPPED, block_dir, constraints, is_package, main_guard, rtl_files  # noqa: E402
+from common import ERROR, FAIL, INCONCLUSIVE, PASS, SKIPPED, constraints, is_package, main_guard, rtl_dir, rtl_files  # noqa: E402
 from sim import run_dir, simulate, test_dirs  # noqa: E402
 
 # (name, pattern, replacement). Each match site gives one mutant.
@@ -93,7 +93,7 @@ def main() -> int:
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2))
     args = parser.parse_args()
-    blk, rtl = args.blk, block_dir(args.blk) / "rtl"
+    blk, rtl = args.blk, rtl_dir(args.blk)
     files = rtl_files(rtl)
     dirs = test_dirs(blk, "agent")
     if not files or not dirs:

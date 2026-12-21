@@ -1,0 +1,2 @@
+# Marks a project folder. Here: the tool's own bench, where the comparison runs need two model families.
+independence = "family"

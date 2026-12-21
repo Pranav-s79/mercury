@@ -1,0 +1,19 @@
+[design]
+top = "{top}"
+neighbours = []      # blocks this one connects to
+
+[sim]
+params = [ {} ]      # e.g. [ { WIDTH = 8 }, { WIDTH = 16 } ]
+
+[gate]
+mutation_kill_min = 0.95
+
+[synth]
+max_cells = 2000
+
+[pd]
+platform = "sky130hd"
+clock_period_ns = 10.0
+setup_margin_frac = 0.05
+max_area_um2 = 40000
+metric_keys = { setup_ws = "finish__timing__setup__ws", hold_ws = "finish__timing__hold__ws", drc_errors = "detailedroute__route__drc_errors", area_um2 = "finish__design__instance__area" }

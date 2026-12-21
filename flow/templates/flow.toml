@@ -1,0 +1,8 @@
+# How far the agents may go on this block. Every line is optional.
+# owner = ["git user name"]
+ask = ["arch", "verify", "pd"]    # wait for a person after these
+# stop_after = "arch"             # never go past this
+# skip = ["pd"]
+# verif = "with_rtl"              # tests before any RTL exists, instead of right after
+max_rounds = 3
+# budget_tokens = 2000000

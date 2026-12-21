@@ -13,8 +13,11 @@ import sys
 import tomllib
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+TOOL = Path(__file__).resolve().parents[1]
+# The project being worked on: the nearest folder upwards with an agentflow.toml, else the tool's own folder.
+ROOT = next((p for p in (Path.cwd(), *Path.cwd().parents) if (p / "agentflow.toml").is_file()), TOOL).resolve()
 RUNS = ROOT / "runs"
+HIDDEN = RUNS / ".hidden"  # files a role must not see, kept here while it runs (dispatch.py)
 PASS, FAIL, ERROR, INCONCLUSIVE, SKIPPED = 0, 1, 2, 3, 4
 NAMES = {PASS: "pass", FAIL: "fail", ERROR: "error", INCONCLUSIVE: "inconclusive", SKIPPED: "skipped"}
 
@@ -28,6 +31,12 @@ def block_dir(blk: str) -> Path:
     if not blk or "/" in blk or "\\" in blk or not path.is_dir():
         raise FlowError(f"unknown block {blk!r}: expected a folder designs/<blk>/")
     return path
+
+
+def rtl_dir(blk: str) -> Path:
+    """The block's RTL, also while it is hidden from the agent that writes the tests."""
+    away = HIDDEN / "designs" / blk / "rtl"
+    return away if away.is_dir() else block_dir(blk) / "rtl"
 
 
 def constraints(blk: str) -> dict:
@@ -104,7 +113,8 @@ def main_guard(func) -> None:
 
 
 def agent_env() -> bool:
-    return bool(os.environ.get("AGENTFLOW_ROLE"))
+    """Inside an agent run, or while a job is out with a sub-agent of the open session (session.py)."""
+    return bool(os.environ.get("AGENTFLOW_ROLE")) or (RUNS / "job.json").is_file()
 
 
 if __name__ == "__main__":

@@ -107,3 +107,11 @@ needs_model = true
 key_env = "GROQ_API_KEY"
 prompt_as_arg = true
 cmd = ["opencode", "run", "-m", "{model}"]
+
+# The AI session a person already has open: it runs the job with a fresh sub-agent of its own (flow/session.py).
+# Put "session" first in a tier, or run: make go WORKER=session
+[backends.session]
+family = "session"
+usage = "single-json"
+cli = "python3"
+cmd = ["python3", "{tool}/flow/session.py", "wait"]
