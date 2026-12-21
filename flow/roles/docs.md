@@ -1,0 +1,10 @@
+---
+tier: low
+max_turns: 20
+writes: docs/
+reads: designs/{blk}/, docs/blocks/{blk}/, docs/adr/, runs/runs.jsonl
+---
+# docs
+Write docs/blocks/{blk}.md, 80 lines or less.
+- Ports, how it works, PPA budget vs actual, tradeoffs with ADR links, verif status, open issues.
+- Every number cites a run id. No number without one.

@@ -1,0 +1,73 @@
+# The only file in the bench that names a model. Roles ask for a tier; dispatch.py takes the
+# first usable backend in that tier's list. Swapping vendors means editing this file only.
+#
+# Flag check against --help on 2026-12-20, on Windows and again in WSL (env/setup_agents.sh):
+#   claude 2.1.212: -p, --model, --output-format, --permission-mode listed. --max-turns is NOT
+#                   listed in --help. Kept as in the spec; confirm it is still accepted before Dec 21.
+#   codex 0.144.5:  exec --json, -m, -s/--sandbox, -c listed. --full-auto is NOT listed, so it was
+#                   replaced with "-s workspace-write". Prompt "-" reads stdin.
+#   opencode:       not installed; templates unchecked.
+
+# make agents-check fails if this matches any bench file other than this one.
+model_name_pattern = '\b(opus|sonnet|haiku|gpt-?[0-9]|o[1-9]-(mini|pro)|gemini|llama|qwen|mistral|mixtral|deepseek|kimi|nemotron|grok|codestral|phi-[0-9])\b'
+
+[tiers]
+high   = ["claude-high", "codex-high", "opencode-high"]
+medium = ["claude-medium", "codex-medium", "opencode-groq"]
+low    = ["claude-low", "opencode-groq", "codex-low"]
+
+[backends.claude-high]
+family = "anthropic"
+cli = "claude"
+model = "opus"
+cmd = ["claude", "-p", "--model", "{model}", "--output-format", "json", "--max-turns", "{max_turns}", "--permission-mode", "acceptEdits"]
+
+[backends.claude-medium]
+family = "anthropic"
+cli = "claude"
+model = "sonnet"
+cmd = ["claude", "-p", "--model", "{model}", "--output-format", "json", "--max-turns", "{max_turns}", "--permission-mode", "acceptEdits"]
+
+[backends.claude-low]
+family = "anthropic"
+cli = "claude"
+model = "haiku"
+cmd = ["claude", "-p", "--model", "{model}", "--output-format", "json", "--max-turns", "{max_turns}", "--permission-mode", "acceptEdits"]
+
+[backends.codex-high]
+family = "openai"
+cli = "codex"
+model = ""
+cmd = ["codex", "exec", "--json", "-s", "workspace-write", "-c", "model_reasoning_effort=high", "-"]
+model_args = ["-m", "{model}"]
+
+[backends.codex-medium]
+family = "openai"
+cli = "codex"
+model = ""
+cmd = ["codex", "exec", "--json", "-s", "workspace-write", "-c", "model_reasoning_effort=medium", "-"]
+model_args = ["-m", "{model}"]
+
+[backends.codex-low]
+family = "openai"
+cli = "codex"
+model = ""
+cmd = ["codex", "exec", "--json", "-s", "workspace-write", "-c", "model_reasoning_effort=low", "-"]
+model_args = ["-m", "{model}"]
+
+[backends.opencode-high]
+family = "set-me"        # family of the model you pick
+cli = "opencode"
+model = ""               # provider/model-id
+needs_model = true
+prompt_as_arg = true
+cmd = ["opencode", "run", "-m", "{model}"]
+
+[backends.opencode-groq]
+family = "set-me"        # family of the Groq model you pick
+cli = "opencode"
+model = ""               # e.g. groq/<model-id>
+needs_model = true
+key_env = "GROQ_API_KEY"
+prompt_as_arg = true
+cmd = ["opencode", "run", "-m", "{model}"]

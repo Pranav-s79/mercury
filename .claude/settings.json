@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(../agentflow-hidden/**)",
+      "Edit(../agentflow-hidden/**)",
+      "Read(//mnt/c/SideProjects/Hardware/agentflow-hidden/**)",
+      "Read(//c/SideProjects/Hardware/agentflow-hidden/**)",
+      "Bash(*agentflow-hidden*)",
+      "Read(./.hwflow-local/**)",
+      "Bash(*.hwflow-local*)"
+    ]
+  }
+}

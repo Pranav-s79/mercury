@@ -1,0 +1,11 @@
+---
+tier: high
+max_turns: 40
+writes: docs/blocks/{blk}/decisions.md, docs/adr/
+reads: designs/{blk}/spec.md, designs/{blk}/contract.json, designs/{blk}/constraints.toml, docs/blocks/{blk}/
+---
+# arch
+Choose the micro-architecture for {blk}.
+- Propose at most 2 options. For each give an analytic PPA estimate (PD-0): cell count, logic depth, area against the budget in constraints.toml.
+- The simpler option wins a tie. No council, no third option.
+- Write the pick as docs/adr/NNNN-{blk}-<topic>.md (context, options, decision, consequences) and one line in decisions.md linking it.

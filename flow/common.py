@@ -1,0 +1,99 @@
+"""Shared paths, exit codes and helpers for the agentflow scripts."""
+
+from __future__ import annotations
+
+import datetime
+import hashlib
+import json
+import os
+import secrets
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+RUNS = ROOT / "runs"
+PASS, FAIL, ERROR, INCONCLUSIVE, SKIPPED = 0, 1, 2, 3, 4
+NAMES = {PASS: "pass", FAIL: "fail", ERROR: "error", INCONCLUSIVE: "inconclusive", SKIPPED: "skipped"}
+
+
+class FlowError(Exception):
+    """Actionable error: printed and mapped to exit code 2."""
+
+
+def block_dir(blk: str) -> Path:
+    path = ROOT / "designs" / blk
+    if not blk or "/" in blk or "\\" in blk or not path.is_dir():
+        raise FlowError(f"unknown block {blk!r}: expected a folder designs/<blk>/")
+    return path
+
+
+def constraints(blk: str) -> dict:
+    path = block_dir(blk) / "constraints.toml"
+    try:
+        return tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        raise FlowError(f"cannot read {path.relative_to(ROOT)}: {exc}") from exc
+
+
+def rtl_files(rtl_dir: Path) -> list[Path]:
+    return sorted(p for p in rtl_dir.glob("*") if p.suffix in (".sv", ".v") and p.is_file())
+
+
+def new_run(name: str) -> tuple[str, Path]:
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    run_id = f"{stamp}-{name}-{secrets.token_hex(2)}"
+    path = RUNS / run_id
+    path.mkdir(parents=True)
+    return run_id, path
+
+
+def combine(codes: list[int]) -> int:
+    """Gate rule: any fail 1; any error 2; all skipped 4; some skipped or inconclusive 3; else 0."""
+    if not codes:
+        return SKIPPED
+    if FAIL in codes:
+        return FAIL
+    if ERROR in codes:
+        return ERROR
+    if all(c == SKIPPED for c in codes):
+        return SKIPPED
+    if SKIPPED in codes or INCONCLUSIVE in codes:
+        return INCONCLUSIVE
+    return PASS
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def bench_files() -> list[str]:
+    """Tracked and untracked-but-not-ignored files, relative POSIX paths."""
+    out = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "-z"], cwd=ROOT,
+                         capture_output=True, check=True).stdout.decode()
+    return sorted(p for p in out.split("\0") if p and (ROOT / p).is_file())
+
+
+def append_jsonl(path: Path, record: dict) -> None:
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(record, sort_keys=True) + "\n")
+
+
+def main_guard(func) -> None:
+    """Run a script main, mapping FlowError to exit 2 with a clear message."""
+    try:
+        sys.exit(func())
+    except FlowError as exc:
+        print(f"error: {exc}")
+        sys.exit(ERROR)
+
+
+def agent_env() -> bool:
+    return bool(os.environ.get("AGENTFLOW_ROLE"))
+
+
+if __name__ == "__main__":
+    assert combine([0, 0]) == 0 and combine([0, 1, 2]) == 1 and combine([4, 4]) == 4
+    assert combine([0, 4]) == 3 and combine([0, 3]) == 3 and combine([0, 2]) == 2 and combine([]) == 4
+    print("common self-check ok")

@@ -1,0 +1,5 @@
+{
+  "block": "t1-uart",
+  "top": "uart",
+  "status": "stub: the spec role fills this in; Pranav signs it with lock.py sign"
+}

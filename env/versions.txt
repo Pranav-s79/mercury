@@ -1,0 +1,18 @@
+generated      2026-12-21T01:14:00Z
+distro         Ubuntu 24.04.5 LTS on 6.6.87.2-microsoft-standard-WSL2
+iverilog       Icarus Verilog version 12.0 (stable) ()
+verilator      Verilator 5.020 2024-01-01 rev (Debian 5.020-1)
+yosys          Yosys 0.33 (git sha1 2584903a060)
+sby            /usr/local/bin/sby (YosysHQ/sby commit 85dd50b92a3acf170954a06f20f49e2162ce5273, tag yosys-0.33)
+z3             Z3 version 4.8.12 - 64 bit
+python         Python 3.12.3
+cocotb         cocotb 2.1.0
+make           GNU Make 4.3
+g++            g++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+git            git version 2.43.0
+orfs-image     openroad/orfs:26Q4-828-gbf9f1d2b5@sha256:b63465c9acd8788a76018f786f98fe8c1d1c60ad4dc5d0d12f761b9bd10d0989
+docker         docker server 29.4.0 (Docker Desktop via docker.exe)
+node           v22.24.0
+claude         2.1.212 (Claude Code)
+codex          codex-cli 0.144.5
+opencode       not on PATH

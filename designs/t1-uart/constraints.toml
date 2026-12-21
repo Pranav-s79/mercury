@@ -1,0 +1,22 @@
+[design]
+top = "uart"
+lang = "sv"
+
+[sim]
+params = [ { CLKS_PER_BIT = 8 }, { CLKS_PER_BIT = 16 } ]
+
+[gate]
+mutation_kill_min = 0.95
+
+[synth]
+max_cells = 1500          # generic yosys cells
+
+[pd]
+platform = "sky130hd"
+clock_period_ns = 10.0
+setup_margin_frac = 0.05
+max_area_um2 = 40000
+noise_seeds = 5
+# confirmed against ORFS 26Q4-828-gbf9f1d2b5 metadata.json (Dec 20). That flow reports no LVS metric
+# for sky130hd, so G3's LVS check stays skipped (G3 at best 3) until an lvs_errors key exists.
+metric_keys = { setup_ws = "finish__timing__setup__ws", hold_ws = "finish__timing__hold__ws", drc_errors = "detailedroute__route__drc_errors", area_um2 = "finish__design__instance__area" }
