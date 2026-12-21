@@ -2,14 +2,34 @@
 # first usable backend in that tier's list. Swapping vendors means editing this file only.
 #
 # Flag check against --help on 2026-12-20, on Windows and again in WSL (env/setup_agents.sh):
-#   claude 2.1.212: -p, --model, --output-format, --permission-mode listed. --max-turns is NOT
-#                   listed in --help. Kept as in the spec; confirm it is still accepted before Dec 21.
+#   claude 2.1.212: every flag below was exercised against a local stub API (experiments/context/).
+#                   --max-turns is unlisted but works: exit 1, subtype error_max_turns.
 #   codex 0.144.5:  exec --json, -m, -s/--sandbox, -c listed. --full-auto is NOT listed, so it was
 #                   replaced with "-s workspace-write". Prompt "-" reads stdin.
 #   opencode:       not installed; templates unchecked.
 
 # make agents-check fails if this matches any bench file other than this one.
 model_name_pattern = '\b(opus|sonnet|haiku|gpt-?[0-9]|o[1-9]-(mini|pro)|gemini|llama|qwen|mistral|mixtral|deepseek|kimi|nemotron|grok|codestral|phi-[0-9])\b'
+
+# Added to every command of that CLI (docs/adr/0001). Claude: only the six tools a role uses, no MCP
+# servers or skills, project settings only (they hold the deny rules), and permission to run make and
+# read-only shell tools: acceptEdits alone does not let an agent run make.
+[cli_args]
+claude = ["--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "project",
+          "--tools", "Bash,Read,Edit,Write,Grep,Glob",
+          "--allowedTools", "Bash(make *)", "Bash(grep *)", "Bash(tail *)", "Bash(head *)", "Bash(ls *)"]
+# Before the trailing "-". Compaction near 120K tokens; one tool result at most 4000 tokens.
+codex = ["-c", "model_auto_compact_token_limit=120000", "-c", "tool_output_token_limit=4000"]
+
+[cli_env.claude]
+CLAUDE_CODE_AUTO_COMPACT_WINDOW = "150000"    # compacts near 120K
+ENABLE_CLAUDEAI_MCP_SERVERS = "false"
+CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1"         # lessons live in memory/<role>.md
+
+# By the role's cache_ttl. 1h writes cost 2x, 5m writes 1.25x; one expiry costs more than 5m saves.
+[cache_env.claude]
+5m = { FORCE_PROMPT_CACHING_5M = "1" }
+1h = { ENABLE_PROMPT_CACHING_1H = "1" }
 
 [tiers]
 high   = ["claude-high", "codex-high", "opencode-high"]

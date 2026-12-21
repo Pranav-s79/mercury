@@ -13,8 +13,10 @@ export PATH := $(VENV)/bin:$(PATH)
 D     := $(PY) flow/digest.py
 ROLES := $(basename $(notdir $(wildcard flow/roles/*.md)))
 
-.PHONY: lint sim formal synth mutate gate0 gate1 gate2 gate3 pd grade agents-check versions selftest
+.PHONY: ref lint sim formal synth mutate gate0 gate1 gate2 gate3 pd grade agents-check versions selftest
 
+ref:
+	@$(D) ref-$(BLK) -- $(PY) flow/sim.py ref $(BLK)
 lint:
 	@$(D) lint-$(BLK) -- $(PY) flow/sim.py lint $(BLK)
 sim:

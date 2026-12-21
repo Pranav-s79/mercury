@@ -1,6 +1,7 @@
 ---
 tier: low
 max_turns: 20
+cache_ttl: 5m
 writes: docs/
 reads: designs/{blk}/, docs/blocks/{blk}/, docs/adr/, runs/runs.jsonl
 ---

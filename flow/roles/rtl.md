@@ -2,6 +2,8 @@
 tier: medium
 escalate_to: high
 max_turns: 80
+cache_ttl: 5m
+check: lint
 writes: designs/{blk}/rtl/, docs/blocks/{blk}/decisions.md, docs/blocks/{blk}/issues.md
 reads: designs/{blk}/spec.md, designs/{blk}/contract.json, docs/blocks/{blk}/, docs/adr/
 ---

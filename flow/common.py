@@ -68,6 +68,12 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def tree_hash(paths: list[Path]) -> str:
+    """One hash over names and contents, for telling versions of a file set apart."""
+    lines = "".join(f"{p.name} {sha256(p)}\n" for p in sorted(paths))
+    return hashlib.sha256(lines.encode()).hexdigest()[:16]
+
+
 def bench_files() -> list[str]:
     """Tracked and untracked-but-not-ignored files, relative POSIX paths."""
     out = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "-z"], cwd=ROOT,

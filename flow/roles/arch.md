@@ -1,6 +1,7 @@
 ---
 tier: high
 max_turns: 40
+cache_ttl: 5m
 writes: docs/blocks/{blk}/decisions.md, docs/adr/
 reads: designs/{blk}/spec.md, designs/{blk}/contract.json, designs/{blk}/constraints.toml, docs/blocks/{blk}/
 ---

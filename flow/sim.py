@@ -1,6 +1,6 @@
 """Tool runners: lint (Verilator), sim (cocotb on Icarus), formal (SymbiYosys), synth (Yosys).
 
-Usage: sim.py <lint|sim|formal|synth> <blk> [--tests public|agent|all] [--rtl DIR]
+Usage: sim.py <ref|lint|sim|formal|synth> <blk> [--tests public|agent|all] [--rtl DIR]
 Exit codes: 0 pass, 1 fail, 2 error, 3 inconclusive, 4 skipped.
 """
 
@@ -47,6 +47,18 @@ def need_rtl(blk: str, rtl: Path | None) -> list[Path] | None:
         print(f"skipped: no .sv/.v files in {(rtl or block_dir(blk) / 'rtl')}")
         return None
     return files
+
+
+# ---------------------------------------------------------------- ref
+def ref(blk: str, rtl: Path | None = None) -> int:
+    """The reference model imports on its own, without a simulator."""
+    model = block_dir(blk) / "ref" / "model.py"
+    if not model.is_file():
+        print(f"ref: no designs/{blk}/ref/model.py")
+        return FAIL
+    code = subprocess.run([sys.executable, "-B", "-c", "import model"], cwd=model.parent, timeout=60).returncode
+    print(f"ref: model.py {'imports' if code == 0 else 'does not import'}")
+    return PASS if code == 0 else FAIL
 
 
 # ---------------------------------------------------------------- lint
@@ -207,7 +219,7 @@ def synth(blk: str, rtl: Path | None = None) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("tool", choices=["lint", "sim", "formal", "synth"])
+    parser.add_argument("tool", choices=["ref", "lint", "sim", "formal", "synth"])
     parser.add_argument("blk")
     parser.add_argument("--tests", choices=["public", "agent", "all"], default="all")
     parser.add_argument("--rtl", type=Path, help="RTL folder to use instead of designs/<blk>/rtl")
@@ -217,7 +229,7 @@ def main() -> int:
         return sim(args.blk, args.tests, rtl)
     if args.tool == "formal":
         return formal(args.blk)
-    return {"lint": lint, "synth": synth}[args.tool](args.blk, rtl)
+    return {"ref": ref, "lint": lint, "synth": synth}[args.tool](args.blk, rtl)
 
 
 if __name__ == "__main__":

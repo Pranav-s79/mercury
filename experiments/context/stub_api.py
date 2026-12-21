@@ -61,7 +61,7 @@ def sizes(body):
             "message_chars": n(body["messages"]), "total": n(body.get("tools", [])) + n(body.get("system", "")) + n(body["messages"]),
             "ttl": sorted(ttl)}
 
-BASE = ["claude", "-p", "--model", "sonnet", "--output-format", "json", "--max-turns", "10", "--permission-mode", "acceptEdits"]
+BASE = ["claude", "-p", "--model", "stub-model", "--output-format", "json", "--max-turns", "10", "--permission-mode", "acceptEdits"]
 LEAN = ["--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "project", "--tools", "Bash,Read,Edit,Write,Grep,Glob"]
 ALLOW = ["--allowedTools", "Bash(make *)", "Bash(grep *)", "Bash(tail *)"]
 

@@ -1,6 +1,7 @@
 ---
 tier: medium
 max_turns: 40
+cache_ttl: 1h
 writes: designs/{blk}/pd/, docs/blocks/{blk}/metrics.json, docs/blocks/{blk}/decisions.md
 reads: designs/{blk}/, docs/blocks/{blk}/, runs/
 ---

@@ -2,6 +2,7 @@
 tier: high
 independent_of: rtl
 max_turns: 80
+cache_ttl: 1h
 writes: designs/{blk}/tb/, designs/{blk}/sva/, docs/blocks/{blk}/issues.md, docs/blocks/{blk}/metrics.json
 reads: designs/{blk}/spec.md, designs/{blk}/contract.json, designs/{blk}/ref/, designs/{blk}/rtl/, docs/blocks/{blk}/
 ---

@@ -1,6 +1,7 @@
 ---
 tier: low
 max_turns: 20
+cache_ttl: 5m
 writes: docs/blocks/{blk}/issues.md
 reads: docs/blocks/{blk}/, runs/
 ---

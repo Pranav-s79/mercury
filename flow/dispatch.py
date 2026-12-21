@@ -3,8 +3,9 @@
 Usage: dispatch.py <role> --blk <blk> [--tier T] [--backend B] [--escalate]
                    [--memory scheme|full|none] [--timeout S] [--dry-run]
        dispatch.py --selftest     (fake backends in a temp copy; runs no agent)
-Exit: the role's code. 0 pass, 1 fail (bounds_violation, ledger_not_updated, memory_over_cap),
-2 error (no backend, CLI error), 3 timeout.
+Exit: the role's code. 0 pass, 1 fail (bounds_violation, ledger_not_updated,
+memory_over_cap, check_failed),
+2 error (no backend, CLI error, another run in progress), 3 timeout or turn cap reached.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import datetime
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -59,6 +61,14 @@ def runs_log() -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+def failed_rtl_rounds(blk: str) -> int:
+    """Distinct RTL versions that failed lint, sim or formal in G1. A weak mutation score is verif's problem."""
+    path = RUNS / "gates.jsonl"
+    log = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()] if path.is_file() else []
+    return len({g["rtl"] for g in log if g["block"] == blk and g["gate"] == "G1"
+                and any(g["checks"].get(c) == FAIL for c in ("lint", "sim", "formal"))})
+
+
 def pick_tier(role: str, meta: dict, blk: str, args: argparse.Namespace) -> str:
     if args.tier:
         return args.tier
@@ -67,9 +77,9 @@ def pick_tier(role: str, meta: dict, blk: str, args: argparse.Namespace) -> str:
             raise FlowError(f"role {role} has no escalate_to")
         return meta["escalate_to"]
     if meta.get("escalate_to"):
-        failed = [r for r in runs_log() if r["block"] == blk and r["role"] == "verif" and r["exit_code"] == FAIL]
-        if len(failed) >= 2:  # rtl escalates once, after 2 failed verif rounds
-            print(f"escalating {role} to {meta['escalate_to']}: {len(failed)} failed verif rounds for {blk}")
+        failed = failed_rtl_rounds(blk)
+        if failed >= 2:
+            print(f"escalating {role} to {meta['escalate_to']}: {failed} RTL versions of {blk} failed G1")
             return meta["escalate_to"]
     return meta["tier"]
 
@@ -97,8 +107,9 @@ def resolve(role: str, meta: dict, blk: str, tier: str, forced: str | None) -> t
     names = [forced] if forced else tiers["tiers"][tier]
     avoid = None
     if meta.get("independent_of"):
-        author = [r for r in runs_log() if r["block"] == blk and r["role"] == meta["independent_of"]
-                  and r["exit_code"] == PASS and not r.get("dry_run")]
+        # Whoever last changed the RTL is its author, even if that run ended in a fail or a timeout.
+        rtl = f"designs/{blk}/rtl/"
+        author = [r for r in runs_log() if r["block"] == blk and any(p.startswith(rtl) for p in r.get("changed", []))]
         if author:
             avoid = author[-1]["family"]
     for name in names:
@@ -107,7 +118,7 @@ def resolve(role: str, meta: dict, blk: str, tier: str, forced: str | None) -> t
             raise FlowError(f"backend {name!r} is not defined in tiers.toml")
         reason = usable(name, backend)
         if reason is None and avoid and backend["family"] == avoid:
-            reason = f"family {avoid} authored the last {meta['independent_of']} run"
+            reason = f"family {avoid} wrote the current {meta['independent_of']}"
         print(f"backend {name}: {'usable' if reason is None else 'skip, ' + reason}")
         if reason is None:
             return name, backend
@@ -120,9 +131,18 @@ def build_argv(backend: dict, max_turns: int, prompt: str) -> tuple[list[str], s
     argv = [part.replace("{model}", model).replace("{max_turns}", str(max_turns)) for part in backend["cmd"]]
     if model:
         argv += [a.replace("{model}", model) for a in backend.get("model_args", [])]
+    argv += load_tiers().get("cli_args", {}).get(backend["cli"], [])
+    if "-" in argv:  # the stdin marker stays last
+        argv.remove("-")
+        argv.append("-")
     if backend.get("prompt_as_arg"):
         return argv + [prompt], None
     return argv, prompt
+
+
+def cli_env(backend: dict, meta: dict) -> dict[str, str]:
+    tiers, cli = load_tiers(), backend["cli"]
+    return tiers.get("cli_env", {}).get(cli, {}) | tiers.get("cache_env", {}).get(cli, {}).get(meta.get("cache_ttl"), {})
 
 
 # ---------------------------------------------------------------- context pack
@@ -171,13 +191,17 @@ def allowed(path: str, writes: list[str]) -> bool:
     return any(path == w.rstrip("/") or (w.endswith("/") and path.startswith(w)) for w in writes)
 
 
-def enforce_bounds(before: dict[str, bytes], writes: list[str]) -> tuple[list[str], list[str]]:
-    """Revert changes outside writes. Returns (violations, changed paths inside writes)."""
+def enforce_bounds(before: dict[str, bytes], writes: list[str], keep: Path) -> tuple[list[str], list[str]]:
+    """Revert changes outside writes, keeping a copy under `keep` (a human may have been editing too).
+    Returns (violations, changed paths inside writes)."""
     after = bench_files()
     changed = sorted({p for p in after if p not in before or (ROOT / p).read_bytes() != before[p]}
                      | {p for p in before if p not in after})
     violations = [p for p in changed if not allowed(p, writes)]
     for p in violations:
+        if p in after:
+            (keep / p).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / p, keep / p)
         if p in before:
             (ROOT / p).parent.mkdir(parents=True, exist_ok=True)
             (ROOT / p).write_bytes(before[p])
@@ -199,11 +223,13 @@ def usage(cli: str, stdout: str) -> dict:
                           cache_write_tokens=u.get("cache_creation_input_tokens"),
                           cost_usd=data.get("total_cost_usd"), turns=data.get("num_turns"))
             fields["is_error"] = data.get("is_error")
+            fields["subtype"] = data.get("subtype")
         elif cli == "codex":
             turns = [json.loads(line) for line in stdout.splitlines() if '"turn.completed"' in line]
             if turns:
                 total = lambda k: sum(t.get("usage", {}).get(k) or 0 for t in turns)  # noqa: E731
-                fields.update(input_tokens=total("input_tokens"), output_tokens=total("output_tokens"),
+                # this CLI counts cached tokens inside input_tokens; report uncached input like the other one
+                fields.update(input_tokens=total("input_tokens") - total("cached_input_tokens"), output_tokens=total("output_tokens"),
                               cache_read_tokens=total("cached_input_tokens"), turns=len(turns))
     except (ValueError, AttributeError):
         pass
@@ -211,6 +237,33 @@ def usage(cli: str, stdout: str) -> dict:
 
 
 # ---------------------------------------------------------------- run
+def run_cli(argv: list[str], stdin: str | None, env: dict, timeout: int) -> tuple[str, str, int | None, bool]:
+    """(stdout, stderr, exit code, timed out). A timeout kills the whole process group, so no tool the
+    agent started can keep writing after the bounds check."""
+    proc = subprocess.Popen(argv, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace",
+                            cwd=ROOT, env=env, start_new_session=True)
+    try:
+        out, err = proc.communicate(stdin, timeout=timeout)
+        return out, err, proc.returncode, False
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        out, err = proc.communicate()
+        return out or "", (err or "") + "\ntimeout", None, True
+
+
+def one_at_a_time():
+    """The bounds check cannot tell two runs' writes apart, so only one run may be active.
+    ponytail: one lock for the bench; give each lane its own clone if parallel runs are wanted."""
+    import fcntl  # Linux only, like the agents
+    handle = (RUNS / ".dispatch.lock").open("w")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        raise FlowError("another dispatch run is in progress on this bench") from None
+    return handle  # held until closed
+
+
 def dispatch(args: argparse.Namespace) -> int:
     blk = args.blk
     block_dir(blk)
@@ -226,20 +279,17 @@ def dispatch(args: argparse.Namespace) -> int:
     print(f"prompt: {len(prompt)} chars, about {len(prompt) // 4} tokens")
     if args.dry_run:
         return PASS
+    lock = one_at_a_time()  # noqa: F841  keep the handle alive
     run_id, folder = new_run(f"{args.role}-{blk}")
+    (folder / "prompt.md").write_text(prompt, encoding="utf-8")
     before, start = snapshot(), time.monotonic()
-    env = os.environ | {"AGENTFLOW_ROLE": args.role, "AGENTFLOW_BLK": blk, "AGENTFLOW_RUN_ID": run_id}
-    try:
-        proc = subprocess.run(argv, input=stdin, capture_output=True, text=True, cwd=ROOT, env=env,
-                              timeout=args.timeout, errors="replace")
-        stdout, stderr, cli_code, timed_out = proc.stdout, proc.stderr, proc.returncode, False
-    except subprocess.TimeoutExpired as exc:
-        stdout = exc.stdout.decode(errors="replace") if isinstance(exc.stdout, bytes) else exc.stdout or ""
-        stderr, cli_code, timed_out = "timeout", None, True
+    env = os.environ | cli_env(backend, meta) | {"AGENTFLOW_ROLE": args.role, "AGENTFLOW_BLK": blk,
+                                                 "AGENTFLOW_RUN_ID": run_id}
+    stdout, stderr, cli_code, timed_out = run_cli(argv, stdin, env, args.timeout)
     wall = round(time.monotonic() - start, 1)
     (folder / "transcript.txt").write_text(stdout, encoding="utf-8")
     (folder / "stderr.txt").write_text(stderr, encoding="utf-8")
-    violations, changed = enforce_bounds(before, meta["writes"])
+    violations, changed = enforce_bounds(before, meta["writes"], folder / "reverted")
     reasons = []
     if violations:
         reasons.append("bounds_violation")
@@ -249,18 +299,27 @@ def dispatch(args: argparse.Namespace) -> int:
     mem = ROOT / "memory" / f"{args.role}.md"
     if mem.is_file() and len(mem.read_text(encoding="utf-8").splitlines()) > MEMORY_LINES:
         reasons.append("memory_over_cap")
+    if meta.get("check") and not timed_out:  # the script judges, not the agent's word
+        res = subprocess.run([sys.executable, str(ROOT / "flow" / "digest.py"), f"{meta['check']}-{blk}", "--",
+                              sys.executable, str(ROOT / "flow" / "sim.py"), meta["check"], blk], cwd=ROOT)
+        if res.returncode != PASS:
+            reasons.append(f"check_failed:{meta['check']}")
     used = usage(backend["cli"], stdout)
-    if timed_out:
+    is_error, capped_turns = used.pop("is_error", None), used.pop("subtype", None) == "error_max_turns"
+    if capped_turns:
+        reasons.append("max_turns")
+    if "bounds_violation" in reasons:
+        code = FAIL
+    elif timed_out or capped_turns:
         code = INCONCLUSIVE
-    elif cli_code != 0 or used.pop("is_error", None):
+    elif cli_code != 0 or is_error:
         code = ERROR
     else:
         code = FAIL if reasons else PASS
-    used.pop("is_error", None)
     append_jsonl(RUNS / "runs.jsonl", {
         "run_id": run_id, "time": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "role": args.role, "block": blk, "tier": tier, "backend": name, "family": backend["family"],
-        "model": backend.get("model") or None, "memory": args.memory, "exit_code": code, "cli_exit": cli_code,
+        "model": backend.get("model") or None, "memory": args.memory, "prompt_chars": len(prompt), "exit_code": code, "cli_exit": cli_code,
         "wall_s": wall, **used, "reasons": reasons, "bounds_violations": violations,
         "changed": changed, "transcript": (folder / "transcript.txt").relative_to(ROOT).as_posix(),
     })
@@ -309,15 +368,40 @@ cmd = ["{py}", "-c", "print('{{}}')"]
         assert set(log[-1]["bounds_violations"]) == {"AGENTS.md", "stray.txt"}, log[-1]
         assert (tmp / "AGENTS.md").read_text() != "tampered" and not (tmp / "stray.txt").exists()
         assert (tmp / "designs/t1-uart/rtl/fake.sv").exists()
+        kept = tmp / "runs" / log[-1]["run_id"] / "reverted"
+        assert (kept / "stray.txt").exists() and (kept / "AGENTS.md").read_text() == "tampered"
         print("selftest: write outside writes: reverted and logged as bounds_violation  ok")
-        # 2. verif refuses the family of the last successful rtl run
+        # 2. verif refuses the family that last changed the RTL, even from a run that did not pass
         append_jsonl(tmp / "runs" / "runs.jsonl", {"run_id": "fake", "role": "rtl", "block": "t1-uart",
-                                                    "family": "fam-a", "exit_code": PASS})
+                                                    "family": "fam-a", "exit_code": INCONCLUSIVE,
+                                                    "changed": ["designs/t1-uart/rtl/fake.sv"]})
         res = run("verif", "--blk", "t1-uart", "--dry-run")
         assert res.returncode == PASS and "backend fake-b" in res.stdout and "family fam-b" in res.stdout, res.stdout
         res = run("verif", "--blk", "t1-uart", "--dry-run", "--tier", "only_a")
         assert res.returncode == ERROR and "must differ from family fam-a" in res.stdout, res.stdout
         print("selftest: verif skips the rtl author's family and exits 2 when none is left  ok")
+        # 3. rtl escalates after two different RTL versions failed G1, not on repeats or weak mutation scores
+        gates = tmp / "runs" / "gates.jsonl"
+        entry = lambda rtl, check: append_jsonl(gates, {"block": "t1-uart", "gate": "G1", "rtl": rtl,  # noqa: E731
+                                                        "checks": {check: FAIL}})
+        entry("v1", "sim"), entry("v1", "sim"), entry("v2", "mutation")
+        assert "tier medium" in run("rtl", "--blk", "t1-uart", "--dry-run").stdout
+        entry("v3", "lint")
+        assert "tier high" in run("rtl", "--blk", "t1-uart", "--dry-run").stdout
+        print("selftest: rtl escalates after two RTL versions fail G1  ok")
+        # 4. a second run is refused while one is active; a timeout kills the agent's children too
+        tiers = tmp / "flow" / "tiers.toml"
+        tiers.write_text(tiers.read_text().replace(writer, "import subprocess as s; s.run(['sh', '-c', "
+                                                   "'sleep 3; touch late.txt'])"))
+        first = subprocess.Popen([py, str(tmp / "flow" / "dispatch.py"), "rtl", "--blk", "t1-uart", "--tier", "medium",
+                                  "--timeout", "2"], cwd=tmp, stdout=subprocess.PIPE, text=True)
+        time.sleep(1)
+        res = run("rtl", "--blk", "t1-uart")
+        assert res.returncode == ERROR and "in progress" in res.stdout, res.stdout
+        first.communicate()
+        time.sleep(2.5)
+        assert first.returncode == INCONCLUSIVE and not (tmp / "late.txt").exists(), first.returncode
+        print("selftest: one run at a time, timeout kills the whole process group  ok")
         return PASS
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
