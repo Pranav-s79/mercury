@@ -6,7 +6,7 @@ Build a gated agent flow (spec, arch, RTL, verif, synth, PD) using only stock op
 
 > **This copy is readable by flow agents.** It leaves out the hidden grader's tests and planted bug list. The full original, grader included, lives in `../agentflow-hidden/spec/agentflow-build-spec.md` and is only for Pranav and the grader session.
 
-> **Changed on Dec 21** (reasons in `docs/adr/tool/`): lean agent launch and compaction (0001), memory bank (0002), dispatcher checks (0003), gates and digests (0004). Sections below describe the tool as it is now.
+> **Changed on Dec 21** (reasons in `ideas/*/NOTES.md`): lean agent launch and compaction, memory bank, dispatcher checks, gates and digests. Sections below describe the tool as it is now.
 
 ## Where things live
 
@@ -51,8 +51,8 @@ Tooling/                     (branch agentflow)
     lock.json                hashes of human-signed files
   designs/<blk>/             spec.md constraints.toml contract.json ref/ rtl/ tb/public/ tb/ sva/ pd/
   docs/blocks/<blk>/         ledger: contract.json decisions.md issues.md metrics.json
-  docs/adr/                  architecture decision records (tool/ holds the bench's own)
-  experiments/               evidence behind the tool ADRs; not for flow roles
+  docs/adr/                  architecture decision records
+  ideas/                     ideas for this tool, with their tests; not for flow roles
   memory/<role>.md           lessons per role, 200 lines max
   runs/                      runs.jsonl, per-run logs, best/<blk>/ (gitignored except runs.jsonl)
   env/                       setup.sh Dockerfile versions.sh run_orfs.sh orfs/{config.mk,constraint.sdc}.tmpl
@@ -80,9 +80,9 @@ Roles ask for a tier (high, medium or low). `flow/tiers.toml` maps each tier to 
 
 | Tier | For | Backend order |
 | --- | --- | --- |
-| high | spec, arch, verif, integrator | claude-high, codex-high, opencode-high |
-| medium | rtl, synth, pd | claude-medium, codex-medium, opencode-groq |
-| low | triage, docs | claude-low, opencode-groq, codex-low |
+| high | spec, arch, verif, integrator | high-1, high-2, high-3 |
+| medium | rtl, synth, pd | medium-1, medium-2, small-1 |
+| low | triage, docs | low-1, small-1, low-2 |
 
 Backend fields:
 
@@ -109,6 +109,7 @@ CLI flags as checked against `--help` on Dec 20:
 Rules:
 - No file except tiers.toml names a model.
 - rtl escalates from medium to high (`escalate_to`) once 2 different RTL versions have failed lint, sim or formal in G1. `--escalate` forces it.
+- Any role moves up a tier for each run in a row that ran out of turns or time, and whenever the job would fill over half of every usable worker in its tier. A finished run moves it back.
 - Every run logs the resolved backend, family and model.
 
 ## Roles
@@ -142,8 +143,8 @@ Turn caps: spec 60, arch 40, rtl 80, verif 80, triage 20, synth 40, pd 60, integ
 5. Snapshot every bench file (`git ls-files -co --exclude-standard`). After the run, any created, changed or deleted file outside `writes:` is restored or removed, with a copy kept in `runs/<id>/reverted/`. The run fails with `bounds_violation`. Only one run may be active at a time.
 6. Fail with `ledger_not_updated` if the role writes under `docs/blocks/<blk>/` but changed nothing there. Fail with `memory_over_cap` if `memory/<role>.md` exceeds 200 lines (never truncate silently). Fail with `ledger_malformed` on a missing, duplicate or dangling id, and with `check_failed` if the role's `check:` (rtl: lint, spec: ref) does not pass.
 7. Parse usage:
-   - claude json: input, output, cache read and cache write tokens, cost, turns.
-   - codex: `turn.completed` events, with cached tokens subtracted from input.
+   - `single-json` workers: input, output, cache read and cache write tokens, cost, turns.
+   - `events` workers: `turn.completed` events, with cached tokens subtracted from input.
    - Anything else: nulls.
 8. Append one line to `runs/runs.jsonl`: run id, time, role, block, tier, backend, family, model, memory mode, exit code, CLI exit, wall seconds, tokens, cost, reasons, violations, changed paths and transcript path.
 9. Exit codes: `bounds_violation` gives 1, a timeout or the turn cap 3, a CLI error 2, any other reason above 1, otherwise 0.
@@ -198,7 +199,7 @@ What crosses a boundary:
 - **Block to subsystem:** each child's contract, metrics and open issues, about 1K tokens per child.
 - **Logs:** digests only. A waveform is shown only as a value window around the first mismatch, never as a VCD.
 
-Context limits: there is no handoff loop. The CLIs compact near 120K tokens, which the cost model puts near the cheapest point for the 80-turn roles (ADR 0001). Fresh starts happen only between runs.
+Context limits: there is no handoff loop. The CLIs compact near 120K tokens, which the cost model puts near the cheapest point for the 80-turn roles (`ideas/context/`). Fresh starts happen only between runs.
 
 | Role | Cache lifetime |
 | --- | --- |

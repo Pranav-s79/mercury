@@ -28,5 +28,5 @@ Exit codes: 0 pass, 1 fail, 2 error, 3 inconclusive, 4 skipped.
 - `designs/<blk>/`: spec.md, constraints.toml and contract.json (locked, human-signed), ref/, rtl/, tb/public/, tb/, sva/, pd/.
 - `docs/blocks/<blk>/`: the ledger (contract.json, decisions.md, issues.md with stable ids, metrics.json).
 - `docs/adr/`: architecture decision records.
-- `experiments/`, `archive/`, `.lab/`: evidence about this tool. Not part of any block; do not read or cite them.
+- `ideas/`, `archive/`, `.lab/`: evidence about this tool. Not part of any block; do not read or cite them.
 - `memory/<role>.md`: lessons for your role, 200 lines max; append or adjust bullets only.

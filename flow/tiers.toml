@@ -2,7 +2,7 @@
 # first usable backend in that tier's list. Swapping vendors means editing this file only.
 #
 # Flag check against --help on 2026-12-20, on Windows and again in WSL (env/setup_agents.sh):
-#   claude 2.1.212: every flag below was exercised against a local stub API (experiments/context/).
+#   claude 2.1.212: every flag below was exercised against a local stub API (ideas/context/).
 #                   --max-turns is unlisted but works: exit 1, subtype error_max_turns.
 #   codex 0.144.5:  exec --json, -m, -s/--sandbox, -c listed. --full-auto is NOT listed, so it was
 #                   replaced with "-s workspace-write". Prompt "-" reads stdin.
@@ -11,7 +11,7 @@
 # make agents-check fails if this matches any bench file other than this one.
 model_name_pattern = '\b(opus|sonnet|haiku|gpt-?[0-9]|o[1-9]-(mini|pro)|gemini|llama|qwen|mistral|mixtral|deepseek|kimi|nemotron|grok|codestral|phi-[0-9])\b'
 
-# Added to every command of that CLI (docs/adr/0001). Claude: only the six tools a role uses, no MCP
+# Added to every command of that CLI (ideas/context/NOTES.md). Claude: only the six tools a role uses, no MCP
 # servers or skills, project settings only (they hold the deny rules), and permission to run make and
 # read-only shell tools: acceptEdits alone does not let an agent run make.
 [cli_args]
@@ -31,51 +31,67 @@ CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1"         # lessons live in memory/<role>.md
 5m = { FORCE_PROMPT_CACHING_5M = "1" }
 1h = { ENABLE_PROMPT_CACHING_1H = "1" }
 
+# Workers are numbered, not named after a vendor. Any command that takes a prompt can be one, a local model included.
+#   family   workers from the same maker share a letter; the checker must differ from the author
+#   context  tokens the worker can hold (conservative; leave out if unknown). Jobs that would fill over half go up a tier.
+#   usage    how to read its token counts: single-json, events, or leave out
 [tiers]
-high   = ["claude-high", "codex-high", "opencode-high"]
-medium = ["claude-medium", "codex-medium", "opencode-groq"]
-low    = ["claude-low", "opencode-groq", "codex-low"]
+high   = ["high-1", "high-2", "high-3"]
+medium = ["medium-1", "medium-2", "small-1"]
+low    = ["low-1", "small-1", "low-2"]
 
-[backends.claude-high]
-family = "anthropic"
+[backends.high-1]
+family = "a"
+usage = "single-json"
+context = 200000
 cli = "claude"
 model = "opus"
 cmd = ["claude", "-p", "--model", "{model}", "--output-format", "json", "--max-turns", "{max_turns}", "--permission-mode", "acceptEdits"]
 
-[backends.claude-medium]
-family = "anthropic"
+[backends.medium-1]
+family = "a"
+usage = "single-json"
+context = 200000
 cli = "claude"
 model = "sonnet"
 cmd = ["claude", "-p", "--model", "{model}", "--output-format", "json", "--max-turns", "{max_turns}", "--permission-mode", "acceptEdits"]
 
-[backends.claude-low]
-family = "anthropic"
+[backends.low-1]
+family = "a"
+usage = "single-json"
+context = 200000
 cli = "claude"
 model = "haiku"
 cmd = ["claude", "-p", "--model", "{model}", "--output-format", "json", "--max-turns", "{max_turns}", "--permission-mode", "acceptEdits"]
 
-[backends.codex-high]
-family = "openai"
+[backends.high-2]
+family = "b"
+usage = "events"
+context = 200000
 cli = "codex"
 model = ""
 cmd = ["codex", "exec", "--json", "-s", "workspace-write", "-c", "model_reasoning_effort=high", "-"]
 model_args = ["-m", "{model}"]
 
-[backends.codex-medium]
-family = "openai"
+[backends.medium-2]
+family = "b"
+usage = "events"
+context = 200000
 cli = "codex"
 model = ""
 cmd = ["codex", "exec", "--json", "-s", "workspace-write", "-c", "model_reasoning_effort=medium", "-"]
 model_args = ["-m", "{model}"]
 
-[backends.codex-low]
-family = "openai"
+[backends.low-2]
+family = "b"
+usage = "events"
+context = 200000
 cli = "codex"
 model = ""
 cmd = ["codex", "exec", "--json", "-s", "workspace-write", "-c", "model_reasoning_effort=low", "-"]
 model_args = ["-m", "{model}"]
 
-[backends.opencode-high]
+[backends.high-3]
 family = "set-me"        # family of the model you pick
 cli = "opencode"
 model = ""               # provider/model-id
@@ -83,7 +99,7 @@ needs_model = true
 prompt_as_arg = true
 cmd = ["opencode", "run", "-m", "{model}"]
 
-[backends.opencode-groq]
+[backends.small-1]
 family = "set-me"        # family of the Groq model you pick
 cli = "opencode"
 model = ""               # e.g. groq/<model-id>

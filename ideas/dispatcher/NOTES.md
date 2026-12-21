@@ -1,6 +1,6 @@
-# 0003: The dispatcher checks the agent's work, and its own bookkeeping
+# The dispatcher checks the agent's work, and its own bookkeeping
 
-Status: accepted, Dec 21 2026. Evidence: `dispatch.py --selftest`, `experiments/context/stub_dispatch.py`.
+Status: accepted, Dec 21 2026. Evidence: `dispatch.py --selftest`, `ideas/context/stub_dispatch.py`.
 
 | Problem found | Now |
 | --- | --- |

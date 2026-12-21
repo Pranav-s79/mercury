@@ -1,6 +1,6 @@
-# 0001: Launch agents lean, cap context with the CLI's own compaction
+# Launch agents lean, cap context with the CLI's own compaction
 
-Status: accepted, Dec 21 2026. Evidence: `experiments/context/`. No model was called.
+Status: accepted, Dec 21 2026. Evidence: `ideas/context/`. No model was called.
 
 ## Context
 Measured on 3 past sessions, an agent carries about 55K tokens before it starts and gains about 2.4K per call.

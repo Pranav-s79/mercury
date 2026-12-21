@@ -9,4 +9,4 @@ runs/*
 !runs/.gitkeep
 /archive/
 /.lab/
-/experiments/context/sessions.json
+/ideas/context/sessions.json

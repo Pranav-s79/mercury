@@ -84,4 +84,4 @@ Run each arm 3 times or more, grade with `make grade` and compare on run ids fro
 
 ## Layout
 
-`flow/` scripts and roles · `designs/<blk>/` spec, constraints, contract, ref, rtl, tb, sva, pd · `docs/blocks/<blk>/` ledger · `docs/adr/` (`tool/` for the bench itself) · `experiments/` evidence behind those · `memory/` · `runs/` (gitignored except `runs.jsonl`) · `env/`.
+`flow/` scripts and roles · `designs/<blk>/` spec, constraints, contract, ref, rtl, tb, sva, pd · `docs/blocks/<blk>/` ledger · `docs/adr/` · `ideas/` ideas for this tool, with their tests · `memory/` · `runs/` (gitignored except `runs.jsonl`) · `env/`.

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Runners and gates on a real two-file design with a package. Uses a temp copy; no T1 answer is involved.
-# The RTL is copied from the read-only sibling project RV32i_cpu. Run in WSL: bash experiments/gates/run.sh
+# The RTL is copied from the read-only sibling project RV32i_cpu. Run in WSL: bash ideas/gates/run.sh
 set -u
 bench=$(cd "$(dirname "$0")/../.." && pwd); src=$bench/../RV32i_cpu/rtl; lab=$(mktemp -d)
 cp -r "$bench"/{flow,designs,docs,memory,env,Makefile} "$lab"; cd "$lab"; mkdir -p runs designs/lsu/{rtl,tb/public,sva,ref,pd} docs/blocks/lsu; git init -q
-cp "$src"/{load_store_unit,rv32i_pkg}.sv designs/lsu/rtl/; cp "$bench/experiments/gates/lsu_tests.py" designs/lsu/tb/test_lsu.py
+cp "$src"/{load_store_unit,rv32i_pkg}.sv designs/lsu/rtl/; cp "$bench/ideas/gates/lsu_tests.py" designs/lsu/tb/test_lsu.py
 python3 - <<'P'
 import re
 p = "designs/lsu/rtl/load_store_unit.sv"; s = open(p).read()

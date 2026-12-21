@@ -1,6 +1,6 @@
-# 0002: Memory bank is a searchable log with citations, not a graph to walk
+# Memory bank is a searchable log with citations, not a graph to walk
 
-Status: accepted, Dec 21 2026. Evidence: `experiments/membank/results*.txt`. Losing variant: branch `part/memory-bank`.
+Status: accepted, Dec 21 2026. Evidence: `ideas/membank/results*.txt`. Losing variant: branch `part/memory-bank`.
 
 ## Context
 The prompt carried the first 6,000 characters of the ledger, cut from the end. Files go in alphabetical order, so a long
@@ -32,7 +32,7 @@ from the ledger files on every call (0.7 s for 412 entries), so there is no seco
 
 ## Consequences
 - Entries need ids. The dispatcher fails a run that leaves a duplicate id, a missing id or a dangling reference (`ledger_malformed`).
-- This is mainly a correctness gain. Memory text is a few percent of a run's cost; ADR 0001 is where the tokens are.
+- This is mainly a correctness gain. Memory text is a few percent of a run's cost; `ideas/context/NOTES.md` is where the tokens are.
 - For T1 (one block) it changes little. It should matter from T3 on.
 - To confirm on real runs: whether agents call recall when they should. Questions phrased by agents may match worse than these.
 - Revisit graph walking if a project passes a few thousand entries.

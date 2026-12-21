@@ -1,0 +1,39 @@
+# Ideas
+
+One place for making this tool better. The loop for each idea:
+
+1. Write it in the table: what it changes and what would prove it.
+2. Build the smallest version on a branch `idea/<name>`.
+3. Test it with no model calls, edge cases included, in `ideas/<name>/`.
+4. Keep, change or drop it, and say why in `ideas/<name>/NOTES.md`. Dropped ideas stay listed so nobody retries them.
+
+## Tried
+
+| Idea | Verdict | Folder |
+| --- | --- | --- |
+| Start agents with only the tools they need | kept: startup 58% smaller | `context/` |
+| Replace a full agent with a fresh one mid-job | dropped: costs about as much as it saves | `context/` |
+| Searchable project memory | kept: 57 of 60 answers, was 43 | `membank/` |
+| Walk the memory as a graph | dropped: no better than search | `membank/` |
+| Shorter output when a tool passes | kept: small win | `digest/` |
+| Fix gates for designs with several files; run mutants in parallel | kept | `gates/` |
+| Check the agent's work by script, not by its word | kept | `dispatcher/` |
+| Move a job to a stronger worker when it is too big or keeps filling up | kept, needs real runs | `routing/` |
+
+## Next, by process
+
+| Process | Idea | What would prove it | Edge cases |
+| --- | --- | --- | --- |
+| Orchestrator | One command picks the next role from the gate results, so the open session only hands out work | fake runs walk a block from spec to PD in the right order | a gate errors, two blocks ready at once, nothing left to do |
+| Spec | Check the contract against the RTL's ports by script | catches every planted mismatch | widths set by parameters, missing port, extra port |
+| Architecture | Fill in the size estimate from a quick synthesis of similar past blocks | estimate within 30% of real cells | no similar block yet |
+| RTL | Give the next run the failing test's digest up front | fewer calls before the first fix | failure is old, or the test itself is wrong |
+| Verification | Run only tests affected by the changed file while iterating; all of them at the gate | same verdict as the full run on planted bugs | shared package changed, new file added |
+| Verification | Try mutants near changed lines first | finds survivors sooner at the same kill rate | nothing changed, change is only a comment |
+| Triage | Group failures by script and call a model only for new kinds | same groups as a hand-sorted set of logs | same error at different times, two errors in one log |
+| Synthesis | Report the change from the last best, not the whole result | shorter output, same decisions possible | first run, a param set was added |
+| PD | Drop a bad variant after one seed instead of running all | same winner with fewer runs, replayed on saved results | winner has one unlucky seed |
+| Integration | Check children's contracts against each other before any wiring | catches planted width and clock mismatches | parameterised widths, unconnected ports |
+| Docs | Fill numbers in by script; the model writes only the prose | every number traces to a run | a metric is missing |
+
+Best next step: the orchestrator command. Every other process runs through it.

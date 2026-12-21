@@ -70,6 +70,40 @@ def failed_rtl_rounds(blk: str) -> int:
                 and any(g["checks"].get(c) == FAIL for c in ("lint", "sim", "formal"))})
 
 
+STEP_UP = {"low": "medium", "medium": "high"}
+
+
+def filled_up(role: str, blk: str) -> int:
+    """How many runs in a row, latest first, this job ran out of turns or time. A finished run resets it."""
+    count = 0
+    for run in reversed([r for r in runs_log() if r["role"] == role and r["block"] == blk]):
+        if run["exit_code"] != INCONCLUSIVE:
+            break
+        count += 1
+    return count
+
+
+def job_tokens(blk: str, prompt: str) -> int:
+    """Rough size of the job before any work: the prompt plus the block's own files, 4 characters a token."""
+    files = [p for p in bench_files() if p.startswith(f"designs/{blk}/")]
+    return (len(prompt) + sum((ROOT / p).stat().st_size for p in files)) // 4
+
+
+def fits(backend: dict, need: int) -> bool:
+    return need <= backend.get("context", float("inf")) / 2  # the other half is for the work itself
+
+
+def route(role: str, blk: str, tier: str, need: int) -> str:
+    """Move a job up when it keeps filling its worker, or when no worker of the tier can hold it."""
+    tiers = load_tiers()
+    for _ in range(filled_up(role, blk)):
+        tier = STEP_UP.get(tier, tier)
+    while tier in STEP_UP and not any(fits(tiers["backends"][n], need) and usable(n, tiers["backends"][n]) is None
+                                      for n in tiers["tiers"].get(tier, [])):
+        tier = STEP_UP[tier]
+    return tier
+
+
 def pick_tier(role: str, meta: dict, blk: str, args: argparse.Namespace) -> str:
     if args.tier:
         return args.tier
@@ -101,7 +135,7 @@ def usable(name: str, backend: dict) -> str | None:
     return None
 
 
-def resolve(role: str, meta: dict, blk: str, tier: str, forced: str | None) -> tuple[str, dict]:
+def resolve(role: str, meta: dict, blk: str, tier: str, forced: str | None, need: int = 0) -> tuple[str, dict]:
     tiers = load_tiers()
     if tier not in tiers["tiers"]:
         raise FlowError(f"unknown tier {tier!r}")
@@ -118,6 +152,8 @@ def resolve(role: str, meta: dict, blk: str, tier: str, forced: str | None) -> t
         if backend is None:
             raise FlowError(f"backend {name!r} is not defined in tiers.toml")
         reason = usable(name, backend)
+        if reason is None and not forced and not fits(backend, need):
+            reason = f"too small for this job (about {need} tokens before any work)"
         if reason is None and avoid and backend["family"] == avoid:
             reason = f"family {avoid} wrote the current {meta['independent_of']}"
         print(f"backend {name}: {'usable' if reason is None else 'skip, ' + reason}")
@@ -204,11 +240,11 @@ def enforce_bounds(before: dict[str, bytes], writes: list[str], keep: Path) -> t
 
 
 # ---------------------------------------------------------------- usage
-def usage(cli: str, stdout: str) -> dict:
+def usage(form: str | None, stdout: str) -> dict:
     fields = dict.fromkeys(["input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens",
                             "cost_usd", "turns"])
     try:
-        if cli == "claude":
+        if form == "single-json":
             data = json.loads(stdout)
             u = data.get("usage", {})
             fields.update(input_tokens=u.get("input_tokens"), output_tokens=u.get("output_tokens"),
@@ -217,7 +253,7 @@ def usage(cli: str, stdout: str) -> dict:
                           cost_usd=data.get("total_cost_usd"), turns=data.get("num_turns"))
             fields["is_error"] = data.get("is_error")
             fields["subtype"] = data.get("subtype")
-        elif cli == "codex":
+        elif form == "events":
             turns = [json.loads(line) for line in stdout.splitlines() if '"turn.completed"' in line]
             if turns:
                 total = lambda k: sum(t.get("usage", {}).get(k) or 0 for t in turns)  # noqa: E731
@@ -262,8 +298,13 @@ def dispatch(args: argparse.Namespace) -> int:
     block_dir(blk)
     meta, body = read_role(args.role, blk)
     tier = pick_tier(args.role, meta, blk, args)
-    name, backend = resolve(args.role, meta, blk, tier, args.backend)
     prompt = context(args.role, meta, body, blk, args.memory)
+    need = job_tokens(blk, prompt)
+    if not (args.tier or args.backend):
+        start, tier = tier, route(args.role, blk, tier, need)
+        if tier != start:
+            print(f"moved up from {start} to {tier}: the job is too big for, or keeps filling, {start} workers")
+    name, backend = resolve(args.role, meta, blk, tier, args.backend, need)
     argv, stdin = build_argv(backend, meta["max_turns"], prompt)
     shown = [a if a != prompt else "<prompt>" for a in argv]
     print(f"role {args.role} block {blk} tier {tier} backend {name} family {backend['family']} "
@@ -301,7 +342,7 @@ def dispatch(args: argparse.Namespace) -> int:
                               sys.executable, str(ROOT / "flow" / "sim.py"), meta["check"], blk], cwd=ROOT)
         if res.returncode != PASS:
             reasons.append(f"check_failed:{meta['check']}")
-    used = usage(backend["cli"], stdout)
+    used = usage(backend.get("usage"), stdout)
     is_error, capped_turns = used.pop("is_error", None), used.pop("subtype", None) == "error_max_turns"
     if capped_turns:
         reasons.append("max_turns")
@@ -371,7 +412,7 @@ cmd = ["{py}", "-c", "print('{{}}')"]
         print("selftest: write outside writes: reverted and logged as bounds_violation  ok")
         # 2. verif refuses the family that last changed the RTL, even from a run that did not pass
         append_jsonl(tmp / "runs" / "runs.jsonl", {"run_id": "fake", "role": "rtl", "block": "t1-uart",
-                                                    "family": "fam-a", "exit_code": INCONCLUSIVE,
+                                                    "family": "fam-a", "exit_code": FAIL,
                                                     "changed": ["designs/t1-uart/rtl/fake.sv"]})
         res = run("verif", "--blk", "t1-uart", "--dry-run")
         assert res.returncode == PASS and "backend fake-b" in res.stdout and "family fam-b" in res.stdout, res.stdout
