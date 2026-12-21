@@ -1,0 +1,22 @@
+today      exit 0 {'tools': 24, 'tool_chars': 84901, 'system_chars': 28759, 'message_chars': 10657, 'total': 124317, 'ttl': ['5m']}
+no skills  exit 0 {'tools': 23, 'tool_chars': 82764, 'system_chars': 28617, 'message_chars': 4572, 'total': 115953, 'ttl': ['5m']}
+6 tools    exit 0 {'tools': 6, 'tool_chars': 21478, 'system_chars': 27870, 'message_chars': 2697, 'total': 52045, 'ttl': ['5m']}
+lean       exit 0 {'tools': 6, 'tool_chars': 21478, 'system_chars': 27870, 'message_chars': 2697, 'total': 52045, 'ttl': ['5m']}
+lean+5m    exit 0 {'tools': 6, 'tool_chars': 21478, 'system_chars': 27870, 'message_chars': 2697, 'total': 52045, 'ttl': ['5m']}
+lean+1h    exit 0 {'tools': 6, 'tool_chars': 21478, 'system_chars': 27896, 'message_chars': 2710, 'total': 52084, 'ttl': ['1h']}
+bare       exit 0 {'tools': 3, 'tool_chars': 3067, 'system_chars': 777, 'message_chars': 447, 'total': 4291, 'ttl': ['5m']}
+
+today: can the agent run its tools?
+  error This command requires approval
+  ok    `flow/` scripts and roles · `designs/<blk>/` spec, constraints, contract, ref, rtl, tb, sva, pd · `docs/blocks
+  ok    <system-reminder>Warning: the file exists but the contents are empty.</system-reminder>
+
+lean+allow: can the agent run its tools?
+  ok    == selftest: exit 0 (pass)  errors 0  warnings 0  lines 2
+-- last lines:
+     1| common self-check ok
+     2| 
+  ok    `flow/` scripts and roles · `designs/<blk>/` spec, constraints, contract, ref, rtl, tb, sva, pd · `docs/blocks
+  ok    <system-reminder>Warning: the file exists but the contents are empty.</system-reminder>
+
+max-turns 2: exit 1 {'subtype': 'error_max_turns', 'is_error': True, 'num_turns': 3, 'session_id': '5b1eb9ad-2523-4ccd-bf92-d5e7501bd392'}

@@ -1,0 +1,28 @@
+# rtl memory
+
+- Default every output at the top of an always_comb before the case, or a new arm will infer a latch.
+- In decoder-style blocks, compare every defined field; partial matches come back as trap bugs.
+- Put the illegal-instruction override after the case so no arm can bypass it.
+- A $signed cast is silently lost when the expression is mixed with unsigned operands in a ternary.
+- Cast both sides of a signed compare; casting one side gives an unsigned compare.
+- Shift amounts on 32-bit data must be exactly five bits wide, take the slice explicitly.
+- In byte-lane logic, write the shift amount as {offset, 3'b000} and have a reviewer count the bits.
+- Do not hand-build muxes or adders to save cells until a synth run shows the operator version is worse.
+- Replicating store data across lanes is cheaper than shifting it; let the strobes select.
+- Masking a strobe with a late flag puts that flag in series with the write path; gate once, at commit.
+- Combinational leaf blocks take no clk or reset ports, even if a testbench would find one convenient.
+- Any signal with a side effect (write, pop, clear-on-read) must be qualified by commit, including read enables.
+- Register files: a reset port stops LUT RAM inference.
+- Keep the zero register safe on both the write and the read side.
+- Never add a write-through bypass to a single-cycle register file.
+- In PC logic, qualify alignment flags with the redirect condition.
+- Clear the low bit of an indirect jump target at the target mux so there is one place to look.
+- In immediate builders, check each format bit by bit against the ISA table, B and J are where swaps happen.
+- Unused enum codes should drive a defined value, not x, when the output feeds an address.
+- Width-extend constants explicitly; lint noise hides the one real truncation.
+- Trap capture registers take the current pc, never the next one.
+- Keep all cause codes and field encodings in the package, not as literals in modules.
+- One priority chain for exceptions is easier to verify than flags OR'd in several places.
+- A change to a shared package type is a change to every block; raise it in decisions before editing.
+- Write rtl so that the block can be proven alone, or state the assumption about the parent in the ledger.
+- Run lint before sim; half of sim failures are width warnings you skipped.

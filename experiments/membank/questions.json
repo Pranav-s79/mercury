@@ -1,0 +1,806 @@
+[
+ {
+  "id": "Q01",
+  "role": "rtl",
+  "blk": "alu",
+  "kind": "lookup",
+  "q": "Reading around alu/DEC-4: If someone requests a left shift by 40, what distance does my shifter really use, and which bits of the operand feed it?",
+  "gold": [
+   "alu/DEC-2"
+  ],
+  "answer": [
+   "b[4:0]"
+  ]
+ },
+ {
+  "id": "Q02",
+  "role": "pd",
+  "blk": "imm_gen",
+  "kind": "lookup",
+  "q": "What is making the placer struggle on the upper bits of my output, and how much delay does it add?",
+  "gold": [
+   "imm_gen/PD-1"
+  ],
+  "answer": [
+   "fanout 14",
+   "0.6 ns"
+  ]
+ },
+ {
+  "id": "Q03",
+  "role": "verif",
+  "blk": "regfile",
+  "kind": "lookup",
+  "q": "Why can't the equivalence proof against the golden model finish for the register array?",
+  "gold": [
+   "regfile/VERIF-3"
+  ],
+  "answer": [
+   "array state is unconstrained"
+  ]
+ },
+ {
+  "id": "Q04",
+  "role": "triage",
+  "blk": "lsu",
+  "kind": "lookup",
+  "q": "Not the offset-3 load bug in lsu/RTL-2: We once saw a halfword store at offset two hit the wrong byte enables. What was the cause?",
+  "gold": [
+   "lsu/RTL-1"
+  ],
+  "answer": [
+   "offset[1]"
+  ]
+ },
+ {
+  "id": "Q05",
+  "role": "rtl",
+  "blk": "control_unit",
+  "kind": "lookup",
+  "q": "Do the fm and register fields matter when we see a memory ordering instruction?",
+  "gold": [
+   "control_unit/DEC-2"
+  ],
+  "answer": [
+   "FENCE.TSO"
+  ]
+ },
+ {
+  "id": "Q06",
+  "role": "verif",
+  "blk": "branch_unit",
+  "kind": "lookup",
+  "q": "Which cover goal is still stuck without a verdict, and at what bound?",
+  "gold": [
+   "branch_unit/VERIF-2"
+  ],
+  "answer": [
+   "depth 1"
+  ]
+ },
+ {
+  "id": "Q07",
+  "role": "synth",
+  "blk": "alu",
+  "kind": "lookup",
+  "q": "How far does my cell count swing from one synthesis to the next with untouched sources?",
+  "gold": [
+   "alu/RTL-3"
+  ],
+  "answer": [
+   "between 781 and 846"
+  ]
+ },
+ {
+  "id": "Q08",
+  "role": "arch",
+  "blk": "core",
+  "kind": "lookup",
+  "q": "Can software or a top-level pin choose where execution starts at runtime?",
+  "gold": [
+   "core/DEC-13"
+  ],
+  "answer": [
+   "no runtime boot address port"
+  ]
+ },
+ {
+  "id": "Q09",
+  "role": "pd",
+  "blk": "lsu",
+  "kind": "lookup",
+  "q": "Following lsu/PD-1: What period and arrival assumption should I use when timing the byte-lane block on its own?",
+  "gold": [
+   "lsu/DEC-20"
+  ],
+  "answer": [
+   "8.0 ns",
+   "2.0 ns"
+  ]
+ },
+ {
+  "id": "Q10",
+  "role": "verif",
+  "blk": "next_pc",
+  "kind": "lookup",
+  "q": "To prove the next fetch address is always word aligned, what premise are we missing?",
+  "gold": [
+   "next_pc/VERIF-2"
+  ],
+  "answer": [
+   "pc is aligned"
+  ]
+ },
+ {
+  "id": "Q11",
+  "role": "rtl",
+  "blk": "lsu",
+  "kind": "current",
+  "q": "A word load arrives at an address ending in 2. Should the unit break it into two memory accesses?",
+  "gold": [
+   "lsu/DEC-6"
+  ],
+  "answer": [
+   "nothing reaches memory"
+  ]
+ },
+ {
+  "id": "Q12",
+  "role": "rtl",
+  "blk": "lsu",
+  "kind": "current",
+  "q": "Should the write strobes be suppressed inside my block when the store address is badly aligned? I saw DEC-10 and something later about it.",
+  "gold": [
+   "lsu/DEC-15"
+  ],
+  "answer": [
+   "The mask is removed"
+  ]
+ },
+ {
+  "id": "Q13",
+  "role": "synth",
+  "blk": "lsu",
+  "kind": "current",
+  "q": "For the load alignment shifter, do we want the explicit two-stage mux or the shift operator?",
+  "gold": [
+   "lsu/DEC-18"
+  ],
+  "answer": [
+   "Supersedes DEC-17"
+  ]
+ },
+ {
+  "id": "Q14",
+  "role": "rtl",
+  "blk": "branch_unit",
+  "kind": "current",
+  "q": "Is it right to compute both magnitude comparisons from one wide subtraction?",
+  "gold": [
+   "branch_unit/DEC-6"
+  ],
+  "answer": [
+   "two independent comparators"
+  ]
+ },
+ {
+  "id": "Q15",
+  "role": "rtl",
+  "blk": "regfile",
+  "kind": "current",
+  "q": "Can I strip the address-zero check from the write port, since reads already mux in zero?",
+  "gold": [
+   "regfile/DEC-9"
+  ],
+  "answer": [
+   "the write guard is back"
+  ]
+ },
+ {
+  "id": "Q16",
+  "role": "arch",
+  "blk": "regfile",
+  "kind": "current",
+  "q": "Given branch_unit/RTL-2: Are all general registers cleared when the reset line is pulsed?",
+  "gold": [
+   "regfile/DEC-3"
+  ],
+  "answer": [
+   "The reset is gone"
+  ]
+ },
+ {
+  "id": "Q17",
+  "role": "pd",
+  "blk": "core",
+  "kind": "current",
+  "q": "What clock period should the whole processor be closing right now?",
+  "gold": [
+   "core/DEC-19"
+  ],
+  "answer": [
+   "20 ns again"
+  ]
+ },
+ {
+  "id": "Q18",
+  "role": "synth",
+  "blk": "core",
+  "kind": "current",
+  "q": "When I run for timing, should module boundaries be preserved in the netlist?",
+  "gold": [
+   "core/DEC-16"
+  ],
+  "answer": [
+   "flattened for timing runs"
+  ]
+ },
+ {
+  "id": "Q19",
+  "role": "rtl",
+  "blk": "control_unit",
+  "kind": "current",
+  "q": "After core/DEC-18, How many fields must match before I treat an instruction as an environment call?",
+  "gold": [
+   "control_unit/DEC-8"
+  ],
+  "answer": [
+   "rd = 0, rs1 = 0"
+  ]
+ },
+ {
+  "id": "Q20",
+  "role": "triage",
+  "blk": "core",
+  "kind": "current",
+  "q": "A trapped core still shows a load enable request on the bus. Is that expected behaviour?",
+  "gold": [
+   "core/DEC-9"
+  ],
+  "answer": [
+   "gated with !halted"
+  ]
+ },
+ {
+  "id": "Q21",
+  "role": "rtl",
+  "blk": "core",
+  "kind": "cross",
+  "q": "If an unused operation code reaches the arithmetic block, can garbage end up on the data address bus?",
+  "gold": [
+   "alu/DEC-6"
+  ],
+  "answer": [
+   "32'h0"
+  ]
+ },
+ {
+  "id": "Q22",
+  "role": "rtl",
+  "blk": "branch_unit",
+  "kind": "cross",
+  "q": "Who is responsible for trapping the two reserved comparison encodings?",
+  "gold": [
+   "control_unit/DEC-3"
+  ],
+  "answer": [
+   "reserved funct3 for branches"
+  ]
+ },
+ {
+  "id": "Q23",
+  "role": "verif",
+  "blk": "core",
+  "kind": "cross",
+  "q": "Related to alu/RTL-1 perhaps: Has anyone noted a mutant around the strobe override slipping past the memory block's tests?",
+  "gold": [
+   "lsu/VERIF-5"
+  ],
+  "answer": [
+   "drops !mem_write"
+  ]
+ },
+ {
+  "id": "Q24",
+  "role": "arch",
+  "blk": "imm_gen",
+  "kind": "cross",
+  "q": "The decoder owners: what format code do they emit for instructions that have no immediate?",
+  "gold": [
+   "control_unit/DEC-11"
+  ],
+  "answer": [
+   "defaults to IMM_I"
+  ]
+ },
+ {
+  "id": "Q25",
+  "role": "integrator",
+  "blk": "next_pc",
+  "kind": "cross",
+  "q": "Does the top level already apply the no-commit qualification to the register write enable, or must the array handle traps?",
+  "gold": [
+   "regfile/DEC-6"
+  ],
+  "answer": [
+   "already qualified by commit"
+  ]
+ },
+ {
+  "id": "Q26",
+  "role": "rtl",
+  "blk": "alu",
+  "kind": "cross",
+  "q": "Where is the lowest bit of an indirect jump destination forced to zero; do I need to do that on my result?",
+  "gold": [
+   "next_pc/DEC-3"
+  ],
+  "answer": [
+   "at the target mux, not inside the ALU"
+  ]
+ },
+ {
+  "id": "Q27",
+  "role": "pd",
+  "blk": "control_unit",
+  "kind": "cross",
+  "q": "At top level, which net misses hold on its way into the register array write port?",
+  "gold": [
+   "core/PD-2"
+  ],
+  "answer": [
+   "0.04 ns"
+  ]
+ },
+ {
+  "id": "Q28",
+  "role": "verif",
+  "blk": "alu",
+  "kind": "cross",
+  "q": "Looking at core/PD-1: Did the integration bench ever compare only printed characters and miss a late stop?",
+  "gold": [
+   "core/VERIF-4"
+  ],
+  "answer": [
+   "halted rose one cycle late"
+  ]
+ },
+ {
+  "id": "Q29",
+  "role": "integrator",
+  "blk": "core",
+  "kind": "cross",
+  "q": "Will the memory block ever need a ready or flush handshake for ordering instructions?",
+  "gold": [
+   "lsu/DEC-19"
+  ],
+  "answer": [
+   "no flush or ready port"
+  ]
+ },
+ {
+  "id": "Q30",
+  "role": "triage",
+  "blk": "core",
+  "kind": "cross",
+  "q": "A jalr with an odd immediate trapped in an early build. Which block's bug was that?",
+  "gold": [
+   "next_pc/RTL-1"
+  ],
+  "answer": [
+   "pc+imm instead of the ALU sum"
+  ]
+ },
+ {
+  "id": "Q31",
+  "role": "triage",
+  "blk": "core",
+  "kind": "impact",
+  "q": "The halt we got on a system encoding with a nonzero destination: where did it originate and what rule changed because of it?",
+  "gold": [
+   "core/RTL-5",
+   "control_unit/RTL-3",
+   "control_unit/DEC-8"
+  ],
+  "answer": [
+   "0x000000F3",
+   "rd = 0, rs1 = 0"
+  ]
+ },
+ {
+  "id": "Q32",
+  "role": "arch",
+  "blk": "lsu",
+  "kind": "impact",
+  "q": "If we reopen splitting unaligned accesses, which earlier choices and write-up would be undone?",
+  "gold": [
+   "lsu/DEC-6",
+   "adr/0002"
+  ],
+  "answer": [
+   "cannot issue two transactions",
+   "lsu stays stateless"
+  ]
+ },
+ {
+  "id": "Q33",
+  "role": "pd",
+  "blk": "lsu",
+  "kind": "impact",
+  "q": "Besides lsu/DEC-7: What top-level timing symptom pushed us to take alignment gating out of the strobe path?",
+  "gold": [
+   "lsu/DEC-15",
+   "lsu/PD-2"
+  ],
+  "answer": [
+   "0.35 ns"
+  ]
+ },
+ {
+  "id": "Q34",
+  "role": "verif",
+  "blk": "lsu",
+  "kind": "impact",
+  "q": "Which proof failure led us to add masking in the block, and what did we change afterwards?",
+  "gold": [
+   "lsu/VERIF-3",
+   "lsu/DEC-13",
+   "lsu/DEC-15"
+  ],
+  "answer": [
+   "0x0001_0002",
+   "formal assumes core's commit gating"
+  ]
+ },
+ {
+  "id": "Q35",
+  "role": "rtl",
+  "blk": "next_pc",
+  "kind": "impact",
+  "q": "An untaken branch trapped once. What design rule came out of it, and why does that rule drag the comparison result into the commit path?",
+  "gold": [
+   "next_pc/RTL-2",
+   "next_pc/DEC-5",
+   "adr/0006"
+  ],
+  "answer": [
+   "offset 6",
+   "into commit"
+  ]
+ },
+ {
+  "id": "Q36",
+  "role": "synth",
+  "blk": "regfile",
+  "kind": "impact",
+  "q": "What did the all-registers reset cost us in primitives, and which decision and ADR followed?",
+  "gold": [
+   "regfile/PD-1",
+   "regfile/DEC-3",
+   "adr/0003"
+  ],
+  "answer": [
+   "1024 FDRE",
+   "Drop the reset"
+  ]
+ },
+ {
+  "id": "Q37",
+  "role": "synth",
+  "blk": "lsu",
+  "kind": "impact",
+  "q": "Separately from alu/PD-1: The hand-coded load mux: what bug did it hide and what did we decide as a result?",
+  "gold": [
+   "lsu/RTL-7",
+   "lsu/DEC-18"
+  ],
+  "answer": [
+   "swapped bytes 1 and 2",
+   "same netlist"
+  ]
+ },
+ {
+  "id": "Q38",
+  "role": "integrator",
+  "blk": "alu",
+  "kind": "impact",
+  "q": "Which system-level path forced us to stop routing left shifts through the reversed funnel?",
+  "gold": [
+   "alu/DEC-9",
+   "core/PD-1"
+  ],
+  "answer": [
+   "0.4 ns",
+   "19.6 ns"
+  ]
+ },
+ {
+  "id": "Q39",
+  "role": "rtl",
+  "blk": "imm_gen",
+  "kind": "impact",
+  "q": "If the decoder started emitting an undefined format code, what behaviour of mine and what assumption of theirs are involved?",
+  "gold": [
+   "control_unit/DEC-11",
+   "imm_gen/DEC-4"
+  ],
+  "answer": [
+   "out-of-range code",
+   "return zero"
+  ]
+ },
+ {
+  "id": "Q40",
+  "role": "arch",
+  "blk": "core",
+  "kind": "impact",
+  "q": "Starting from core/DEC-4: Which block-level slack assumptions depend on the split between top and leaf clock targets, and where is that reasoned out?",
+  "gold": [
+   "core/DEC-6",
+   "adr/0004"
+  ],
+  "answer": [
+   "only a core pd run is"
+  ]
+ },
+ {
+  "id": "Q41",
+  "role": "integrator",
+  "blk": "core",
+  "kind": "contract",
+  "q": "How wide is the trap reason output at the top level?",
+  "gold": [
+   "core/contract"
+  ],
+  "answer": [
+   "\"trap_cause\""
+  ]
+ },
+ {
+  "id": "Q42",
+  "role": "rtl",
+  "blk": "core",
+  "kind": "contract",
+  "q": "What must the instruction and data memories guarantee about read latency?",
+  "gold": [
+   "core/contract"
+  ],
+  "answer": [
+   "combinationally in the address cycle"
+  ]
+ },
+ {
+  "id": "Q43",
+  "role": "verif",
+  "blk": "lsu",
+  "kind": "contract",
+  "q": "What should the byte enables read during a load?",
+  "gold": [
+   "lsu/contract"
+  ],
+  "answer": [
+   "wstrb is 0000 whenever mem_write is 0"
+  ]
+ },
+ {
+  "id": "Q44",
+  "role": "integrator",
+  "blk": "alu",
+  "kind": "contract",
+  "q": "What is the width of the operation select I have to drive into the arithmetic unit?",
+  "gold": [
+   "alu/contract"
+  ],
+  "answer": [
+   "alu_op_e operation select"
+  ]
+ },
+ {
+  "id": "Q45",
+  "role": "verif",
+  "blk": "regfile",
+  "kind": "contract",
+  "q": "In the cycle an entry is being written, what does a read port aimed at it return?",
+  "gold": [
+   "regfile/contract"
+  ],
+  "answer": [
+   "returns the old value"
+  ]
+ },
+ {
+  "id": "Q46",
+  "role": "rtl",
+  "blk": "next_pc",
+  "kind": "contract",
+  "q": "Does the misalignment flag fire for an instruction that falls through?",
+  "gold": [
+   "next_pc/contract"
+  ],
+  "answer": [
+   "only set when a redirect actually happens"
+  ]
+ },
+ {
+  "id": "Q47",
+  "role": "integrator",
+  "blk": "control_unit",
+  "kind": "contract",
+  "q": "I know core/RTL-1: When an encoding is rejected, which control outputs are guaranteed low?",
+  "gold": [
+   "control_unit/contract"
+  ],
+  "answer": [
+   "reg_write, mem_read, mem_write, branch, jal and jalr are 0"
+  ]
+ },
+ {
+  "id": "Q48",
+  "role": "verif",
+  "blk": "branch_unit",
+  "kind": "contract",
+  "q": "What is the decision output when the instruction is not a branch?",
+  "gold": [
+   "branch_unit/contract"
+  ],
+  "answer": [
+   "forced to 0"
+  ]
+ },
+ {
+  "id": "Q49",
+  "role": "rtl",
+  "blk": "imm_gen",
+  "kind": "contract",
+  "q": "For jump and branch offsets, what can I rely on for the least significant bit?",
+  "gold": [
+   "imm_gen/contract"
+  ],
+  "answer": [
+   "constant 0"
+  ]
+ },
+ {
+  "id": "Q50",
+  "role": "arch",
+  "blk": "regfile",
+  "kind": "contract",
+  "q": "Which port resets the register array?",
+  "gold": [
+   "regfile/contract"
+  ],
+  "answer": [
+   "no reset port"
+  ]
+ },
+ {
+  "id": "Q51",
+  "role": "rtl",
+  "blk": "lsu",
+  "kind": "lesson",
+  "q": "I'm about to AND a late-arriving error bit into the byte enables. Any general advice?",
+  "gold": [
+   "memory/rtl#10"
+  ],
+  "answer": [
+   "gate once, at commit"
+  ]
+ },
+ {
+  "id": "Q52",
+  "role": "rtl",
+  "blk": "alu",
+  "kind": "lesson",
+  "q": "My signed comparison behaves like unsigned inside a conditional expression. Known trap?",
+  "gold": [
+   "memory/rtl#4"
+  ],
+  "answer": [
+   "silently lost"
+  ]
+ },
+ {
+  "id": "Q53",
+  "role": "verif",
+  "blk": "control_unit",
+  "kind": "lesson",
+  "q": "My property on the trap override passes. What should I confirm before trusting it?",
+  "gold": [
+   "memory/verif#3"
+  ],
+  "answer": [
+   "antecedent fired"
+  ]
+ },
+ {
+  "id": "Q54",
+  "role": "verif",
+  "blk": "branch_unit",
+  "kind": "lesson",
+  "q": "Which operand values are best for telling the two kinds of less-than apart?",
+  "gold": [
+   "memory/verif#13"
+  ],
+  "answer": [
+   "0x8000_0000 and 1"
+  ]
+ },
+ {
+  "id": "Q55",
+  "role": "pd",
+  "blk": "core",
+  "kind": "lesson",
+  "q": "Unrelated to lsu/PD-2: The report shows wiring delay larger than gate delay. What does that usually indicate?",
+  "gold": [
+   "memory/pd#23"
+  ],
+  "answer": [
+   "placement spread"
+  ]
+ },
+ {
+  "id": "Q56",
+  "role": "pd",
+  "blk": "lsu",
+  "kind": "lesson",
+  "q": "Two outputs from the same code have different delays. Should I edit the source first?",
+  "gold": [
+   "memory/pd#17"
+  ],
+  "answer": [
+   "try another seed"
+  ]
+ },
+ {
+  "id": "Q57",
+  "role": "synth",
+  "blk": "regfile",
+  "kind": "lesson",
+  "q": "What should I look at in the report after altering how storage is described?",
+  "gold": [
+   "memory/synth#4"
+  ],
+  "answer": [
+   "FDRE and RAM32M"
+  ]
+ },
+ {
+  "id": "Q58",
+  "role": "synth",
+  "blk": "control_unit",
+  "kind": "lesson",
+  "q": "Is it worth re-encoding the operation select as one bit per op?",
+  "gold": [
+   "memory/synth#8"
+  ],
+  "answer": [
+   "on the critical path"
+  ]
+ },
+ {
+  "id": "Q59",
+  "role": "verif",
+  "blk": "core",
+  "kind": "lesson",
+  "q": "The text output matches the reference exactly. Is that enough to sign off behaviour?",
+  "gold": [
+   "memory/verif#9"
+  ],
+  "answer": [
+   "compare the halt cycle"
+  ]
+ },
+ {
+  "id": "Q60",
+  "role": "rtl",
+  "blk": "core",
+  "kind": "lesson",
+  "q": "A peripheral clears on read. What should qualify the read strobe?",
+  "gold": [
+   "memory/rtl#12"
+  ],
+  "answer": [
+   "qualified by commit"
+  ]
+ }
+]

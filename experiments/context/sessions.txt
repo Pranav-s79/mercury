@@ -1,0 +1,10 @@
+3 sessions {'fresh': 728, 'write': 1560467, 'read': 62706966, 'out': 441159, 'calls': 337}
+cost share at read 0.05 write 2 {'fresh': '0%', 'write': '37%', 'read': '37%', 'out': '26%'}
+cost share at read 0.05 write 1.25 {'fresh': '0%', 'write': '27%', 'read': '43%', 'out': '30%'}
+cost share at read 0.1 write 1.25 {'fresh': '0%', 'write': '19%', 'read': '60%', 'out': '21%'}
+calls          p25       77 p50       93 p75      167
+start_ctx      p25    50591 p50    55481 p75    60013
+peak_ctx       p25   225897 p50   276204 p75   362035
+growth_mean    p25     2307 p50     2399 p75     2848
+growth_median  p25      992 p50     1312 p75     1477
+out_mean       p25      597 p50     1431 p75     1569

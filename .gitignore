@@ -7,3 +7,5 @@ results.xml
 runs/*
 !runs/runs.jsonl
 !runs/.gitkeep
+/archive/
+/.lab/

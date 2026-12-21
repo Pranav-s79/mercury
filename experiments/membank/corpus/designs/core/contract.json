@@ -1,0 +1,111 @@
+{
+  "name": "core",
+  "params": {
+    "RESET_VECTOR": "logic [31:0], default 32'h0000_0000"
+  },
+  "ports": [
+    {
+      "name": "clk",
+      "dir": "input",
+      "width": 1,
+      "description": "clock"
+    },
+    {
+      "name": "reset",
+      "dir": "input",
+      "width": 1,
+      "description": "synchronous reset"
+    },
+    {
+      "name": "imem_addr",
+      "dir": "output",
+      "width": 32,
+      "description": "fetch address"
+    },
+    {
+      "name": "imem_rdata",
+      "dir": "input",
+      "width": 32,
+      "description": "instruction word"
+    },
+    {
+      "name": "imem_fault",
+      "dir": "input",
+      "width": 1,
+      "description": "fetch address unmapped"
+    },
+    {
+      "name": "dmem_addr",
+      "dir": "output",
+      "width": 32,
+      "description": "data byte address"
+    },
+    {
+      "name": "dmem_re",
+      "dir": "output",
+      "width": 1,
+      "description": "load in progress"
+    },
+    {
+      "name": "dmem_we",
+      "dir": "output",
+      "width": 1,
+      "description": "store commits this edge"
+    },
+    {
+      "name": "dmem_wstrb",
+      "dir": "output",
+      "width": 4,
+      "description": "byte strobes"
+    },
+    {
+      "name": "dmem_wdata",
+      "dir": "output",
+      "width": 32,
+      "description": "store data"
+    },
+    {
+      "name": "dmem_rdata",
+      "dir": "input",
+      "width": 32,
+      "description": "load word"
+    },
+    {
+      "name": "dmem_fault",
+      "dir": "input",
+      "width": 1,
+      "description": "data address unmapped"
+    },
+    {
+      "name": "halted",
+      "dir": "output",
+      "width": 1,
+      "description": "core stopped on a trap"
+    },
+    {
+      "name": "trap_cause",
+      "dir": "output",
+      "width": 4,
+      "description": "mcause-numbered reason"
+    },
+    {
+      "name": "trap_pc",
+      "dir": "output",
+      "width": 32,
+      "description": "PC of the trapping instruction"
+    },
+    {
+      "name": "trap_tval",
+      "dir": "output",
+      "width": 32,
+      "description": "trap value"
+    }
+  ],
+  "reset": "synchronous, active high; clears PC and trap registers, not the register file",
+  "timing": [
+    "one instruction per clk cycle, no stalls",
+    "imem_rdata and dmem_rdata must return combinationally in the address cycle",
+    "stores commit at the rising edge when dmem_we is 1",
+    "after a trap halted stays 1 until reset"
+  ]
+}

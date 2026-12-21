@@ -1,0 +1,27 @@
+# verif memory
+
+- Drive every address offset for every access size by enumeration, random draws miss corners.
+- Sweep reserved funct3 and funct7 values with a valid opcode, not only garbage opcodes.
+- A passing assertion is worthless until a cover shows its antecedent fired.
+- For combinational blocks, sample after a delta, not after a clock edge that does not exist.
+- Reference models must be written from the spec, never transcribed from the RTL.
+- Python shifts and compares are unsigned or unbounded; mask and sign-convert by hand in scoreboards.
+- Do not compare outputs the contract leaves as don't-care for that operation.
+- Golden output compares must check length as well as content.
+- Matching text output does not prove matching timing; compare the halt cycle too.
+- Tie-offs in a testbench silently delete whole features from coverage; list them in issues.md.
+- For register files, expect the old value during the write cycle.
+- Always include address zero and all-ones operands for comparators.
+- Comparator benches need the pair 0x8000_0000 and 1 to separate signed from unsigned.
+- Check the qualifying input low with otherwise-true operands, or the gating is untested.
+- Back-to-back partial writes to one word are the only way to show untouched lanes survive.
+- Formal on an array needs initial-state assumptions or it returns inconclusive.
+- State assumptions about the parent block as assume statements with a matching assert in the parent.
+- Surviving mutants go into issues.md with the arm they live in, not just a score.
+- Long exhaustive sweeps belong in gate2; say plainly when gate1 skips them.
+- After a trap test, reset and run one instruction to prove the machine recovers.
+- Unconstrained pc in a PC-logic proof produces counterexamples no program can reach.
+- Seed every random test and print the seed in the digest.
+- Gate-level sim finds unknowns that RTL sim hides behind initial blocks.
+- When a check fails at cycle 0, suspect reset sequencing in the bench first.
+- An exit code of 3 is not a pass; never report inconclusive as verified.

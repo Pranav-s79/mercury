@@ -1,0 +1,27 @@
+# synth memory
+
+- Let Yosys infer adders and shifters first; manual structures rarely survive abc anyway.
+- Cell counts can wander between runs of identical source, so budgets need margin.
+- A reset on a memory array turns it into flip-flops.
+- Read the FDRE and RAM32M lines of the report after any storage change.
+- Hand-written mux trees can hide wiring mistakes while giving the same netlist.
+- Unreachable case arms still cost cells unless left as don't-care.
+- Don't-care assignments save area but spread unknowns into simulation; choose per signal.
+- One-hot encodings only pay off when the decoded mux is actually on the critical path.
+- Kept hierarchy blocks cross-boundary optimisation; expect slower timing than flat.
+- Count cells per block with hierarchy kept, or budgets cannot be checked.
+- Duplicate fanout trees are a sign to name the shared wire in RTL.
+- Initial blocks are honoured by FPGA synthesis and ignored for ASIC.
+- Comparators written as < and == map to carry logic; XOR reductions may not.
+- Check for inferred latches in the log before reading area.
+- Treat multiple-driver warnings as errors.
+- Pin the tool version; a minor upgrade changes counts.
+- Area rechecks apply to timing fixes too.
+- Decoder cones grow with every strictness fix; track the trend, not one number.
+- Sharing one comparator between signed and unsigned modes usually adds a mux on the input side.
+- Removing a small guard comparator is not worth it if correctness then rests on one mux.
+- Do not trim a 5-bit compare to save cells without a gate-level sim.
+- Purely wiring blocks should report near zero logic; a jump means something was inferred.
+- Grep the synth log for removed signals; a trimmed output often means a disconnected port.
+- Constant propagation can delete a whole feature when an input is tied off at the top.
+- Keep package enums binary unless a measurement says otherwise.

@@ -1,0 +1,9 @@
+[design]
+top = "next_pc"
+neighbours = ["alu", "branch_unit", "imm_gen", "control_unit", "core"]
+
+[synth]
+max_cells = 340
+
+[pd]
+clock_period_ns = 8.0

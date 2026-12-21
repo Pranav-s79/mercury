@@ -1,0 +1,29 @@
+{
+  "name": "imm_gen",
+  "params": {},
+  "ports": [
+    {
+      "name": "instr",
+      "dir": "input",
+      "width": 32,
+      "description": "raw instruction word"
+    },
+    {
+      "name": "imm_type",
+      "dir": "input",
+      "width": 3,
+      "description": "imm_type_e format select"
+    },
+    {
+      "name": "imm",
+      "dir": "output",
+      "width": 32,
+      "description": "sign-extended immediate"
+    }
+  ],
+  "reset": "none (wiring and a mux)",
+  "timing": [
+    "imm is valid in the same cycle as instr and imm_type",
+    "bit 0 of B and J immediates is constant 0"
+  ]
+}

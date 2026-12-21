@@ -1,0 +1,9 @@
+[design]
+top = "control_unit"
+neighbours = ["alu", "branch_unit", "imm_gen", "lsu", "next_pc", "regfile", "core"]
+
+[synth]
+max_cells = 260
+
+[pd]
+clock_period_ns = 8.0
