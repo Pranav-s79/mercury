@@ -4,6 +4,7 @@ answered: every answer string of the question is in the delivered text (what a p
 Tune on odd question numbers only; the even ones are held out.
 """
 import json, sys, tomllib
+from functools import lru_cache
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "flow"))
@@ -12,7 +13,8 @@ from membank import Bank
 C = HERE / "corpus"
 Q = json.loads((HERE / "questions.json").read_text(encoding="utf-8"))
 bank = Bank(C)
-read = lambda p: p.read_text(encoding="utf-8")
+read = lru_cache(None)(lambda p: p.read_text(encoding="utf-8"))   # /mnt/c is slow
+ALL = sorted(p for p in C.rglob("*") if p.is_file())
 norm = lambda s: " ".join(s.replace('\\', '').replace('"', '').split())
 
 def ledger(blk, issues=lambda x: True):
@@ -24,7 +26,7 @@ def today(q):
     m = C / "memory" / f"{q['role']}.md"
     return (own + ledger(q["blk"]))[:6000] + n[:4000] + (read(m) if m.is_file() else "")
 def everything(q):
-    return "".join(read(p) for p in sorted(C.rglob("*")) if p.is_file())
+    return "".join(map(read, ALL))
 def pull(budget):
     return lambda q: "".join(bank.show(n) for n in bank.recall(q["q"], q["blk"], q["role"], budget))
 def lessons(q):
@@ -53,6 +55,9 @@ if __name__ == "__main__":
         qs = [q for q in Q if int(q["id"][1:]) % 2 == part]
         print(f"\n{name}: {len(qs)} questions\n{'method':28}{'answered':>9}{'chars':>8}{'stale':>7}  " + "".join(f"{k:>9}" for k in kinds))
         for m, f in METHODS.items():
-            got = [(q["kind"], all(norm(a) in norm(f(q)) for a in q["answer"]), stale(q, f(q)) if q["kind"] == "current" else 0, len(f(q))) for q in qs]
+            got = []
+            for q in qs:
+                text = f(q); flat = norm(text)
+                got.append((q["kind"], all(norm(a) in flat for a in q["answer"]), stale(q, text) if q["kind"] == "current" else 0, len(text)))
             cell = lambda k: f"{sum(g for kk, g, *_ in got if kk == k)}/{sum(kk == k for kk, *_ in got)}"
             print(f"{m:28}{sum(g for _, g, *_ in got):>6}/{len(qs)}{sum(c for *_, c in got)//len(qs):>8}{sum(x[2] for x in got):>7}  " + "".join(f"{cell(k):>9}" for k in kinds))

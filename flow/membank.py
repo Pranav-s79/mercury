@@ -17,6 +17,7 @@ import sqlite3
 import sys
 import tomllib
 from collections import defaultdict
+from functools import cached_property
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -82,15 +83,19 @@ class Bank:
             elif value not in ({}, [], ""):
                 self.nodes[f"{prefix}#{key}"] = f"{key}: {value if isinstance(value, str) else json.dumps(value)}"
 
+    @cached_property
+    def index(self) -> sqlite3.Connection:
+        db = sqlite3.connect(":memory:")
+        db.execute("create virtual table n using fts5(id unindexed, body, tokenize='porter unicode61')")
+        db.executemany("insert into n values (?, ?)", [(i, f"{i.replace('/', ' ').replace('#', ' ')} {t}") for i, t in self.nodes.items()])
+        return db
+
     def scores(self, query: str, blk: str, role: str | None) -> dict[str, float]:
         """Full-text match (stemmed, bm25), nudged towards this block, its neighbours and this role's lessons."""
         words = re.findall(r"[A-Za-z0-9_]{2,}", REF.sub(" ", query))
         found: dict[str, float] = {}
         if words:
-            db = sqlite3.connect(":memory:")
-            db.execute("create virtual table n using fts5(id unindexed, body, tokenize='porter unicode61')")
-            db.executemany("insert into n values (?, ?)", [(i, f"{i.replace('/', ' ').replace('#', ' ')} {t}") for i, t in self.nodes.items()])
-            for nid, rank in db.execute("select id, bm25(n) from n where n match ?", (" OR ".join(f'"{w}"' for w in words),)):
+            for nid, rank in self.index.execute("select id, bm25(n) from n where n match ?", (" OR ".join(f'"{w}"' for w in words),)):
                 home = nid.split("/")[0]
                 boost = 1.5 if home == blk else 1.2 if home in self.neighbours.get(blk, []) or nid.startswith(f"memory/{role}#") else 1
                 found[nid] = -rank * boost
