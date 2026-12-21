@@ -13,8 +13,11 @@ export PATH := $(VENV)/bin:$(PATH)
 D     := $(PY) flow/digest.py
 ROLES := $(basename $(notdir $(wildcard flow/roles/*.md)))
 
-.PHONY: ref lint sim formal synth mutate gate0 gate1 gate2 gate3 pd grade agents-check versions selftest
+.PHONY: recall ref lint sim formal synth mutate gate0 gate1 gate2 gate3 pd grade agents-check versions selftest
 
+# Not a digest: recall already prints at most 3000 characters.
+recall:
+	@$(PY) flow/membank.py recall $(BLK) -- "$$Q"
 ref:
 	@$(D) ref-$(BLK) -- $(PY) flow/sim.py ref $(BLK)
 lint:
@@ -45,4 +48,4 @@ versions:
 	@$(D) versions -- bash env/versions.sh
 
 selftest:
-	@$(D) selftest -- sh -c '$(PY) flow/common.py && DIGEST_SELFTEST=1 $(PY) flow/digest.py'
+	@$(D) selftest -- sh -c '$(PY) flow/common.py && $(PY) flow/test_membank.py && DIGEST_SELFTEST=1 $(PY) flow/digest.py'

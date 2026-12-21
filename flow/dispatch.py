@@ -4,7 +4,7 @@ Usage: dispatch.py <role> --blk <blk> [--tier T] [--backend B] [--escalate]
                    [--memory scheme|full|none] [--timeout S] [--dry-run]
        dispatch.py --selftest     (fake backends in a temp copy; runs no agent)
 Exit: the role's code. 0 pass, 1 fail (bounds_violation, ledger_not_updated,
-memory_over_cap, check_failed),
+ledger_malformed, memory_over_cap, check_failed),
 2 error (no backend, CLI error, another run in progress), 3 timeout or turn cap reached.
 """
 
@@ -26,9 +26,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import (ERROR, FAIL, INCONCLUSIVE, PASS, ROOT, RUNS, FlowError, append_jsonl, bench_files,  # noqa: E402
                     block_dir, main_guard, new_run)
+from membank import Bank  # noqa: E402
 
 ROLES = ROOT / "flow" / "roles"
-LEDGER_CAP, NEIGHBOUR_CAP, FULL_CAP, PREFIX_CAP = 6000, 4000, 200_000, 12_000  # chars (prefix ~3K tokens)
+LEDGER_CAP, FULL_CAP, PREFIX_CAP = 6000, 200_000, 12_000  # chars (prefix ~3K tokens)
 MEMORY_LINES = 200
 
 
@@ -146,10 +147,6 @@ def cli_env(backend: dict, meta: dict) -> dict[str, str]:
 
 
 # ---------------------------------------------------------------- context pack
-def capped(text: str, cap: int, label: str) -> str:
-    return text if len(text) <= cap else text[:cap] + f"\n[{label} truncated at {cap} chars]\n"
-
-
 def context(role: str, meta: dict, body: str, blk: str, memory: str) -> str:
     cons = (block_dir(blk) / "constraints.toml").read_text(encoding="utf-8")
     # T0: pinned, identical bytes on every run of this role and block, so it caches.
@@ -161,15 +158,11 @@ def context(role: str, meta: dict, body: str, blk: str, memory: str) -> str:
         print(f"warning: pinned prefix is {len(prefix)} chars, over the {PREFIX_CAP} char target")
     parts = [prefix, "\n# Volatile context\n"]
     if memory != "none":
-        ledger = block_dir(blk).parent.parent / "docs" / "blocks" / blk
-        text = "".join(f"\n### {p.relative_to(ROOT).as_posix()}\n{p.read_text(encoding='utf-8')}"
-                       for p in sorted(ledger.glob("*")) if p.is_file())
-        parts.append("## Block ledger" + capped(text or "\n(empty)\n", LEDGER_CAP, "ledger"))
         neighbours = tomllib.loads(cons).get("design", {}).get("neighbours", [])
-        ntext = "".join(f"\n### {n}/contract.json\n{(ROOT / 'designs' / n / 'contract.json').read_text()}"
-                        for n in neighbours if (ROOT / "designs" / n / "contract.json").is_file())
-        if ntext:
-            parts.append("\n## Neighbour contracts" + capped(ntext, NEIGHBOUR_CAP, "neighbour contracts"))
+        parts.append(f"## Memory of {blk}\n" + (Bank().pack(blk, LEDGER_CAP) or "(empty)\n")
+                     + f"\nEverything else on record (neighbours: {', '.join(neighbours) or 'none'}; closed issues, ADRs, "
+                       "other roles' lessons) is one call away. Ask before you assume something about another block:\n"
+                       f"make recall BLK={blk} Q=\"words or ids, e.g. lsu/DEC-6\"\n")
     mem = ROOT / "memory" / f"{role}.md"
     parts.append(f"\n## Role memory (memory/{role}.md)\n" + (mem.read_text(encoding="utf-8") if mem.is_file() else "(empty)\n"))
     if memory == "full":
@@ -296,6 +289,10 @@ def dispatch(args: argparse.Namespace) -> int:
     ledger = f"docs/blocks/{blk}/"
     if any(w.startswith(ledger) for w in meta["writes"]) and not any(p.startswith(ledger) for p in changed):
         reasons.append("ledger_not_updated")
+    malformed = Bank().problems_in(blk)
+    if malformed:
+        reasons.append("ledger_malformed")
+        print("\n".join(malformed))
     mem = ROOT / "memory" / f"{args.role}.md"
     if mem.is_file() and len(mem.read_text(encoding="utf-8").splitlines()) > MEMORY_LINES:
         reasons.append("memory_over_cap")
@@ -341,7 +338,7 @@ def selftest() -> int:
         # no backslashes: the command goes through a TOML basic string
         writer = ("import pathlib as p; p.Path('designs/t1-uart/rtl/fake.sv').write_text('module fake; endmodule');"
                   "p.Path('AGENTS.md').write_text('tampered'); p.Path('stray.txt').write_text('x');"
-                  "p.Path('docs/blocks/t1-uart/issues.md').open('a').write('- SELFTEST-1')")
+                  "p.Path('docs/blocks/t1-uart/issues.md').open('a').write('- RTL-1 [open] (2026-12-21): see DEC-9')")
         (tmp / "flow" / "tiers.toml").write_text(f"""
 [tiers]
 high = ["fake-a", "fake-b"]
@@ -366,6 +363,7 @@ cmd = ["{py}", "-c", "print('{{}}')"]
         log = [json.loads(x) for x in (tmp / "runs" / "runs.jsonl").read_text().splitlines()]
         assert res.returncode == FAIL, res.stdout + res.stderr
         assert set(log[-1]["bounds_violations"]) == {"AGENTS.md", "stray.txt"}, log[-1]
+        assert "ledger_malformed" in log[-1]["reasons"] and "DEC-9, which does not exist" in res.stdout, res.stdout
         assert (tmp / "AGENTS.md").read_text() != "tampered" and not (tmp / "stray.txt").exists()
         assert (tmp / "designs/t1-uart/rtl/fake.sv").exists()
         kept = tmp / "runs" / log[-1]["run_id"] / "reverted"
