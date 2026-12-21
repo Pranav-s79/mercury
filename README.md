@@ -24,6 +24,8 @@ All targets take `BLK=<blk>` (default `t1-uart`). Each one prints a digest of 60
 
 | Target | What it runs |
 | --- | --- |
+| `recall` | `Q="words or ids"`: search every block's decisions, issues, contracts, ADRs and lessons; no `Q` prints the block's summary |
+| `ref` | the reference model imports without a simulator |
 | `lint` | `verilator --lint-only -Wall` at every param set |
 | `sim` | cocotb on Icarus (`-g2012`, timescale 1ns/1ps) at every param set; `TESTS=public\|agent\|all` |
 | `formal` | every `sva/*.sby`; PASS with no unreached cover |
@@ -50,19 +52,20 @@ python3 flow/dispatch.py verif --blk t1-uart [--tier T] [--backend B] [--escalat
 
 The dispatcher:
 - takes the first usable backend: CLI on PATH, `key_env` set, model filled where needed;
-- keeps verif on a different family from the last successful rtl run, and exits 2 rather than falling back to the same family;
+- keeps verif on a different family from whoever last changed the RTL, and exits 2 rather than falling back to the same family;
 - reverts any write outside the role's `writes:` (`bounds_violation`);
-- fails a run that should have touched the ledger and didn't (`ledger_not_updated`);
+- keeps a copy of anything it reverts in `runs/<id>/reverted/`, and allows one run at a time;
+- fails a run that should have touched the ledger and didn't (`ledger_not_updated`), left a bad id (`ledger_malformed`) or fails the role's own check (`check_failed`);
 - caps `memory/<role>.md` at 200 lines;
 - appends one line per run to `runs/runs.jsonl` with backend, family, model, tokens, cost and wall time.
 
-rtl escalates to high once 2 verif rounds have failed for the block.
+rtl escalates to high once 2 RTL versions of the block have failed G1.
 
 ## Context and memory
 
 Each role runs as a fresh instance per block. The prompt has two parts:
 - **Pinned prefix:** AGENTS.md pointer, role file, constraints. Identical bytes on every run of a role, so it caches.
-- **Volatile context:** the block ledger (`docs/blocks/<blk>/`, 6,000 chars), neighbour contracts (4,000 chars) and role memory.
+- **Volatile context:** a summary of the block's memory (6,000 chars) and role memory. The rest of the project is one `make recall` away.
 
 `--memory full` adds the role's earlier transcripts for this block (200k chars), and `--memory none` drops the ledger. Both exist only for the ablation arms.
 
@@ -74,11 +77,11 @@ Each role runs as a fresh instance per block. The prompt has two parts:
 | B | the scheme: fresh instance per block, ledger, digests |
 | C | B with `--memory none` |
 | D | B with raw logs instead of digests |
-| B-low, B-high | hand off at the low or high end of each role's context range |
+| B-low, B-high | compaction window 100K vs 200K |
 | V | rtl and verif on two vendors vs one family |
 
 Run each arm 3 times or more, grade with `make grade` and compare on run ids from `runs/runs.jsonl`. B is worth keeping if it matches A on hidden pass rate and interface bugs with 40% fewer input tokens. A difference smaller than the spread across repeats counts as no difference.
 
 ## Layout
 
-`flow/` scripts and roles · `designs/<blk>/` spec, constraints, contract, ref, rtl, tb, sva, pd · `docs/blocks/<blk>/` ledger · `docs/adr/` · `memory/` · `runs/` (gitignored except `runs.jsonl`) · `env/`.
+`flow/` scripts and roles · `designs/<blk>/` spec, constraints, contract, ref, rtl, tb, sva, pd · `docs/blocks/<blk>/` ledger · `docs/adr/` (`tool/` for the bench itself) · `experiments/` evidence behind those · `memory/` · `runs/` (gitignored except `runs.jsonl`) · `env/`.

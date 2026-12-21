@@ -6,12 +6,15 @@ Build a gated agent flow (spec, arch, RTL, verif, synth, PD) using only stock op
 
 > **This copy is readable by flow agents.** It leaves out the hidden grader's tests and planted bug list. The full original, grader included, lives in `../agentflow-hidden/spec/agentflow-build-spec.md` and is only for Pranav and the grader session.
 
+> **Changed on Dec 21** (reasons in `docs/adr/tool/`): lean agent launch and compaction (0001), memory bank (0002), dispatcher checks (0003), gates and digests (0004). Sections below describe the tool as it is now.
+
 ## Where things live
 
 | What | Where |
 | --- | --- |
 | Bench (what agents see) | `C:\SideProjects\Hardware\Tooling\`, branch `agentflow`. The old hwflow platform stays on branches `platform`, `platform-evidence` and `task-registry`. |
 | Hidden grader | `C:\SideProjects\Hardware\agentflow-hidden\` (no git remote, never copied into the bench) |
+| Old platform review | `Tooling/archive/hwflow-review-bbc4e29/`, moved in on Dec 21, git-ignored |
 | Off limits | `Tooling/.hwflow-local/`: another session holds the FLOW-004 claim there. It is git-excluded and denied in `.claude/settings.json`. |
 | Toolchain host | WSL2 distro `Ubuntu-24.04`; the bench is used at `/mnt/c/SideProjects/Hardware/Tooling` |
 
@@ -43,11 +46,13 @@ Tooling/                     (branch agentflow)
     dispatch.py              runs one role on one block; --dry-run, --selftest, --check-names
     digest.py                wraps a tool: full log to runs/<id>/full.log, digest to stdout
     sim.py                   lint, sim, formal and synth runners
-    mutate.py gate.py lock.py common.py
+    membank.py               block summary and search over all ledgers
+    mutate.py gate.py lock.py common.py test_*.py
     lock.json                hashes of human-signed files
   designs/<blk>/             spec.md constraints.toml contract.json ref/ rtl/ tb/public/ tb/ sva/ pd/
   docs/blocks/<blk>/         ledger: contract.json decisions.md issues.md metrics.json
-  docs/adr/                  architecture decision records
+  docs/adr/                  architecture decision records (tool/ holds the bench's own)
+  experiments/               evidence behind the tool ADRs; not for flow roles
   memory/<role>.md           lessons per role, 200 lines max
   runs/                      runs.jsonl, per-run logs, best/<blk>/ (gitignored except runs.jsonl)
   env/                       setup.sh Dockerfile versions.sh run_orfs.sh orfs/{config.mk,constraint.sdc}.tmpl
@@ -64,7 +69,7 @@ Tooling/                     (branch agentflow)
 4. No waivers by agents. Propose one in issues.md with a category; a human signs it.
 5. Run tools only through make targets. Use grep or tail on logs, never cat a whole log or VCD.
 6. Done means a gate exit code. Never claim done without one.
-7. Before stopping, update the block ledger by appending or editing lines, never rewriting whole files.
+7. Before stopping, update the block ledger by appending or editing lines, never rewriting whole files. Every entry has an id and cites the ids it replaces or depends on.
 8. On a timing miss, write "RTL or arch change, or knob change?" and the answer in decisions.md before touching PD knobs.
 9. Never deliver worse than `runs/best/<blk>/`.
 10. Fixing setup must not break hold, DRC, LVS or area. Every gate rechecks all of them.
@@ -90,19 +95,20 @@ Backend fields:
 | `cmd` | argv template with `{model}` and `{max_turns}`. |
 | `model_args` | Extra argv added only when `model` is set. |
 | `key_env` | Environment variable that must be set, else the backend is skipped. |
+| `[cli_args]`, `[cli_env]`, `[cache_env]` | Per CLI: extra arguments, environment, and the cache lifetime a role asks for with `cache_ttl`. |
 | `prompt_as_arg` | Pass the prompt as the last argument instead of on stdin. |
 
 CLI flags as checked against `--help` on Dec 20:
 
 | CLI | Status |
 | --- | --- |
-| claude 2.1.212 | `-p`, `--model`, `--output-format json` and `--permission-mode acceptEdits` are listed. `--max-turns` is not listed but is kept; confirm before Dec 21. |
+| claude 2.1.212 | `-p`, `--model`, `--output-format json` and `--permission-mode acceptEdits` are listed. `--max-turns` is not listed but works (exit 1, `error_max_turns`). Flags were exercised on Dec 21 against a local stub API. |
 | codex 0.144.5 | `exec --json -s workspace-write -c model_reasoning_effort=<tier> -`. `--full-auto` does not exist on `exec`. |
 | opencode | Not installed; its templates are unchecked. |
 
 Rules:
 - No file except tiers.toml names a model.
-- rtl escalates from medium to high (`escalate_to`) once 2 verif runs for the block have failed. `--escalate` forces it.
+- rtl escalates from medium to high (`escalate_to`) once 2 different RTL versions have failed lint, sim or formal in G1. `--escalate` forces it.
 - Every run logs the resolved backend, family and model.
 
 ## Roles
@@ -111,7 +117,7 @@ One fresh agent instance per role per block. `{blk}` (and `{sub}` for the integr
 
 | Role | Tier | Writes | Done when |
 | --- | --- | --- | --- |
-| spec | high | contract.json, ref/, ledger | contract.json parses, ref/model.py imports, every ambiguity logged as SPEC-n; then Pranav signs the lock (G0) |
+| spec | high | contract.json, ref/, ledger | contract.json parses, `make ref` passes, every ambiguity logged as SPEC-n; then Pranav signs the lock (G0) |
 | arch | high | decisions.md, docs/adr/ | at most 2 options, each with a PD-0 estimate, the pick written as an ADR; simpler wins a tie |
 | rtl | medium → high | rtl/, decisions.md, issues.md | make lint clean; never edits tb/, sva/ or constraints |
 | verif | high, `independent_of: rtl` | tb/, sva/, issues.md, metrics.json | cocotb vs ref model, SVA with a cover per assert, mutation kill of 95% or more; reports first divergent cycle and a 20-cycle window; never fixes RTL |
@@ -129,18 +135,18 @@ Turn caps: spec 60, arch 40, rtl 80, verif 80, triage 20, synth 40, pd 60, integ
 
 1. Read the role frontmatter and resolve the tier: `--tier`, else `--escalate`, else automatic escalation, else the role's tier.
 2. Pick the first usable backend: CLI on PATH, `key_env` set, model set where needed, family set.
-3. Author vs reviewer: with `independent_of: rtl`, skip the family of the last successful rtl run for the block in runs.jsonl. If no backend is left, exit 2. Never fall back to the same family.
+3. Author vs reviewer: with `independent_of: rtl`, skip the family of the last run that changed the block's `rtl/`, whatever its exit code. If no backend is left, exit 2. Never fall back to the same family.
 4. Build the prompt in two parts:
    - **Pinned prefix** (target 12,000 chars): AGENTS.md pointer, role body, writable paths, constraints.toml.
-   - **Volatile part:** the block ledger (6,000 chars), neighbour contracts from `[design] neighbours` (4,000 chars) and role memory. `--memory full` adds this role's earlier transcripts for the block (200,000 chars); `--memory none` drops the ledger.
-5. Snapshot every bench file (`git ls-files -co --exclude-standard`). After the run, any created, changed or deleted file outside `writes:` is restored or removed. The run fails with `bounds_violation`.
-6. Fail with `ledger_not_updated` if the role writes under `docs/blocks/<blk>/` but changed nothing there. Fail with `memory_over_cap` if `memory/<role>.md` exceeds 200 lines (never truncate silently).
+   - **Volatile part:** the block's memory summary (6,000 chars), the `make recall` hint naming its neighbours, and role memory. `--memory full` adds this role's earlier transcripts for the block (200,000 chars); `--memory none` drops the summary and the hint.
+5. Snapshot every bench file (`git ls-files -co --exclude-standard`). After the run, any created, changed or deleted file outside `writes:` is restored or removed, with a copy kept in `runs/<id>/reverted/`. The run fails with `bounds_violation`. Only one run may be active at a time.
+6. Fail with `ledger_not_updated` if the role writes under `docs/blocks/<blk>/` but changed nothing there. Fail with `memory_over_cap` if `memory/<role>.md` exceeds 200 lines (never truncate silently). Fail with `ledger_malformed` on a missing, duplicate or dangling id, and with `check_failed` if the role's `check:` (rtl: lint, spec: ref) does not pass.
 7. Parse usage:
    - claude json: input, output, cache read and cache write tokens, cost, turns.
-   - codex: `turn.completed` events.
+   - codex: `turn.completed` events, with cached tokens subtracted from input.
    - Anything else: nulls.
 8. Append one line to `runs/runs.jsonl`: run id, time, role, block, tier, backend, family, model, memory mode, exit code, CLI exit, wall seconds, tokens, cost, reasons, violations, changed paths and transcript path.
-9. Exit codes: timeout gives 3, a CLI error gives 2, any reason above gives 1, otherwise 0.
+9. Exit codes: `bounds_violation` gives 1, a timeout or the turn cap 3, a CLI error 2, any other reason above 1, otherwise 0.
 
 Agent runs get `AGENTFLOW_ROLE`, `AGENTFLOW_BLK` and `AGENTFLOW_RUN_ID` in their environment. `lock.py sign` and `make grade` refuse to run when `AGENTFLOW_ROLE` is set.
 
@@ -151,7 +157,7 @@ Exit code contract: 0 pass, 1 fail, 2 error, 3 inconclusive, 4 skipped. `make` r
 `digest.py <name> -- <cmd...>` prints at most 60 lines:
 - exit code, error and warning counts;
 - the first error with 10 lines either side;
-- the last 15 lines;
+- the last 15 lines (on a pass, no error excerpt and the last 6 lines);
 - the log path.
 
 The run folder is passed on as `AGENTFLOW_RUN_DIR`, so build products land next to the log.
@@ -163,11 +169,13 @@ The run folder is passed on as `AGENTFLOW_RUN_DIR`, so build products land next 
 | G2 | lock, synth | yosys `synth -flatten` and `check -assert` at every param set. No latches, no non-`$` cells (blackboxes), cells at or under `max_cells`, nonzero cells. |
 | G3 | lock, pd | For every PD-2 seed in `pd/metrics.json`: setup slack at or above `setup_margin_frac × clock_period_ns`, hold 0 or more, DRC 0, LVS 0, area at or under budget. Fewer than 3 seeds gives 3. A metric with no key in `metric_keys` is skipped. |
 
+- **G1 order:** mutation is not run once lint, sim or formal has failed. Every gate appends its result and an RTL hash to `runs/gates.jsonl`.
+- **Packages:** files that declare a package compile first. Constants of a shared package that the block does not use are neither linted as unused nor mutated.
 - **Gate result:** any fail gives 1, otherwise any error gives 2, all skipped gives 4, some skipped or inconclusive gives 3, else 0.
 - **Best copy:** on a G1 or G3 pass, rtl, tb and `pd/config.mk` are copied to `runs/best/<blk>/` with the source run id.
 - **Lock:** locked files are `designs/<blk>/spec.md`, `constraints.toml`, `contract.json` and `tb/public/*`. A human signs with `python3 flow/lock.py sign <blk>` inside WSL.
 - **Mutation (`mutate.py <blk> [--max N] [--seed S]`):**
-  - Operators: `==`/`!=`, `1'b0`/`1'b1`, `+ 1`/`- 1`, `&&`/`||`, dropped `~`, sized decimal constant + 1.
+  - Operators: `==`/`!=`, `1'b0`/`1'b1`, `+ 1`/`- 1`, `&&`/`||`, dropped `~`, `<<`/`>>`, sized decimal constant + 1, last bit of a binary constant.
   - Comments are skipped, and a random sample of 80 is taken by default.
   - Agent tests (`tb/test_*.py`) must pass on the unmutated RTL first.
   - A mutant that fails to compile counts neither way.
@@ -181,24 +189,23 @@ Each role runs as a fresh instance per block and retires after writing the ledge
 | --- | --- | --- |
 | T0 pinned prefix | AGENTS.md pointer, role file, constraints; nothing volatile | about 3K tokens (12,000 chars) |
 | T1 working set | the block's files and tool digests, read by the agent | per role below |
-| T2 block ledger | `docs/blocks/<blk>/` | 6,000 chars in the prompt |
+| T2 block memory | contract, metrics, open issues, then decisions and closed issues, newest first | 6,000 chars in the prompt; the rest listed by id |
+| T2b project memory | every block's entries, contracts, ADRs and lessons, through `make recall` | 3,000 chars per call |
 | T3 role memory | `memory/<role>.md` | 200 lines, append or adjust bullets only |
 
 What crosses a boundary:
-- **Block to block:** neighbour contracts (4,000 chars), interface decisions, open issues and role memory. Never transcripts.
+- **Block to block:** whatever `make recall` returns, plus role memory. Never transcripts.
 - **Block to subsystem:** each child's contract, metrics and open issues, about 1K tokens per child.
 - **Logs:** digests only. A waveform is shown only as a value window around the first mismatch, never as a VCD.
 
-| Role | Working target | Hand off at | Handoff size | Cache TTL |
-| --- | --- | --- | --- | --- |
-| spec, arch | 60K to 100K | 150K | 3K | default |
-| rtl | 40K to 80K | 120K | 1K | default |
-| verif | 60K to 120K | 150K | 1.5K | 1 hour when sims pass 5 min |
-| triage, docs | 60K or less | 100K | 500 | default |
-| synth, pd | 40K to 80K | 120K | 800 + metrics.json | 1 hour when PD passes 5 min |
-| integrator | 1K per child + tests | 200K | 2K | default |
+Context limits: there is no handoff loop. The CLIs compact near 120K tokens, which the cost model puts near the cheapest point for the 80-turn roles (ADR 0001). Fresh starts happen only between runs.
 
-Keep model and effort fixed per role within a run. Parallel rtl lanes share one prefix. Target a cache read share above 80% of input tokens on repeat runs.
+| Role | Cache lifetime |
+| --- | --- |
+| spec, arch, rtl, triage, docs | 5 min |
+| verif, synth, pd, integrator | 1 hour (one long tool call would otherwise expire it) |
+
+Keep model and effort fixed per role within a run. Target a cache read share above 80% of input tokens on repeat runs.
 
 ## Test project T1: 9-bit mark-parity UART
 
@@ -275,7 +282,7 @@ Nothing here runs until Pranav says go.
 | B | the scheme: fresh instance per block, ledger, digests | is the scheme worth it |
 | C | B with `--memory none` | does the ledger carry the value |
 | D | B with raw logs instead of digests | do digests save tokens without losing fixes |
-| B-low, B-high | hand off at the low vs high end of each range | where the threshold sits |
+| B-low, B-high | compaction window 100K vs 200K | where the threshold sits |
 | V | rtl and verif on two vendors vs one family | does cross-vendor review catch more |
 
 Measure per run:
@@ -297,7 +304,7 @@ After T1 is clean:
 
 Each gets its own spec, golden, hidden tests and bug list.
 
-## Build status (Dec 20)
+## Build status (Dec 20, extended Dec 21)
 
 | Step | Status |
 | --- | --- |

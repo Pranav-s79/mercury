@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import (ERROR, FAIL, INCONCLUSIVE, PASS, ROOT, SKIPPED, FlowError, block_dir, combine,  # noqa: E402
-                    constraints, main_guard, new_run, rtl_files)
+                    constraints, is_package, main_guard, new_run, rtl_files)
 
 
 def run_dir(name: str) -> Path:
@@ -67,8 +67,12 @@ def lint(blk: str, rtl: Path | None = None) -> int:
     if files is None:
         return SKIPPED
     codes = []
+    # One block never uses every constant of a shared package. Everything else in packages is still linted.
+    config = run_dir("lint") / "packages.vlt"
+    packages = [f for f in files if is_package(f)]
+    config.write_text("`verilator_config\n" + "".join(f'lint_off -rule UNUSEDPARAM -file "*/{f.name}"\n' for f in packages))
     for params in param_sets(blk):
-        argv = ["verilator", "--lint-only", "-Wall", "--top-module", top_of(blk),
+        argv = ["verilator", "--lint-only", "-Wall", "--top-module", top_of(blk), *([str(config)] if packages else []),
                 *(f"-G{k}={v}" for k, v in params.items()), *map(str, files)]
         print(f"lint [{tag(params)}]: {' '.join(argv)}", flush=True)
         code = subprocess.run(argv).returncode
@@ -94,8 +98,10 @@ def test_dirs(blk: str, which: str) -> list[Path]:
     return [d for d in dirs if any(d.glob("test_*.py"))]
 
 
-def simulate(blk: str, files: list[Path], dirs: list[Path], out: Path, quiet: bool = False) -> tuple[int, dict]:
-    """Build and run every param set. Returns (code, {tag: summary}). Build failure is ERROR."""
+def simulate(blk: str, files: list[Path], dirs: list[Path], out: Path, quiet: bool = False,
+             first_fail: bool = False) -> tuple[int, dict]:
+    """Build and run every param set. Returns (code, {tag: summary}). Build failure is ERROR.
+    first_fail stops at the first failing param set, which is all a mutant needs."""
     from cocotb_tools.runner import get_runner
 
     modules = sorted({p.stem for d in dirs for p in d.glob("test_*.py")})
@@ -126,6 +132,8 @@ def simulate(blk: str, files: list[Path], dirs: list[Path], out: Path, quiet: bo
             continue
         summary[tag(params)] = {"tests": total, "failed": failed}
         codes.append(INCONCLUSIVE if total == 0 else FAIL if failed else PASS)
+        if first_fail and failed:
+            break
     return combine(codes), summary
 
 

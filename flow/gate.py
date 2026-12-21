@@ -102,6 +102,10 @@ def main() -> int:
     results = []
     for name, check in CHECKS[gate]:
         print(f"--- {gate} {name}", flush=True)
+        if name == "mutation" and FAIL in [c for _, c in results]:
+            print("not run: the RTL already fails a cheaper check")  # the gate fails either way
+            results.append((name, SKIPPED))
+            continue
         code = check(blk)
         results.append((name, code))
         print(f"--- {gate} {name}: {NAMES[code]}", flush=True)

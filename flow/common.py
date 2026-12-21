@@ -6,6 +6,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -37,8 +38,15 @@ def constraints(blk: str) -> dict:
         raise FlowError(f"cannot read {path.relative_to(ROOT)}: {exc}") from exc
 
 
+def is_package(path: Path) -> bool:
+    return re.search(r"^\s*package\s", path.read_text(encoding="utf-8", errors="replace"), re.M) is not None
+
+
 def rtl_files(rtl_dir: Path) -> list[Path]:
-    return sorted(p for p in rtl_dir.glob("*") if p.suffix in (".sv", ".v") and p.is_file())
+    """Compile order: files that declare a package first (every tool needs that), then by name.
+    ponytail: a package that imports another must sort after it by name; add a real sort if that bites."""
+    files = [p for p in rtl_dir.glob("*") if p.suffix in (".sv", ".v") and p.is_file()]
+    return sorted(files, key=lambda p: (not is_package(p), p.name))
 
 
 def new_run(name: str) -> tuple[str, Path]:

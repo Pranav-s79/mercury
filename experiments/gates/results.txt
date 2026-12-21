@@ -1,0 +1,10 @@
+signed 3 files for lsu
+== lint-lsu: exit 1 (fail)  errors 1  warnings 4  lines 13
+== synth-lsu: exit 0 (pass)  errors 0  warnings 0  lines 1
+== sim-lsu: exit 0 (pass)  errors 0  warnings 0  lines 30
+mutation: killed 23, survived 0, invalid 0, kill rate 1.0 (min 0.95)
+  1 workers: 20.79 s, load 9.32
+mutation: killed 23, survived 0, invalid 0, kill rate 1.0 (min 0.95)
+  4 workers: 13.58 s, load 10.21
+    56| G1 lsu: fail (lock pass, lint fail, sim pass, formal skipped, mutation skipped)
+-- full log: runs/20261221T223711Z-gate1-lsu-aa6a/full.log

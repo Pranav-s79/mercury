@@ -48,4 +48,4 @@ versions:
 	@$(D) versions -- bash env/versions.sh
 
 selftest:
-	@$(D) selftest -- sh -c '$(PY) flow/common.py && $(PY) flow/test_membank.py && DIGEST_SELFTEST=1 $(PY) flow/digest.py'
+	@$(D) selftest -- sh -c '$(PY) flow/common.py && $(PY) flow/test_membank.py && $(PY) flow/test_runners.py && DIGEST_SELFTEST=1 $(PY) flow/digest.py'
