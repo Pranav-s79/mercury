@@ -18,13 +18,14 @@ One place for making this tool better. The loop for each idea:
 | Shorter output when a tool passes | kept: small win | `digest/` |
 | Fix gates for designs with several files; run mutants in parallel | kept | `gates/` |
 | Check the agent's work by script, not by its word | kept | `dispatcher/` |
+| One command that hands out the work and stops where the owner wants | built, needs real runs | `orchestrator/` |
 | Move a job to a stronger worker when it is too big or keeps filling up | kept, needs real runs | `routing/` |
 
 ## Next, by process
 
 | Process | Idea | What would prove it | Edge cases |
 | --- | --- | --- | --- |
-| Orchestrator | One command picks the next role from the gate results, so the open session only hands out work | fake runs walk a block from spec to PD in the right order | a gate errors, two blocks ready at once, nothing left to do |
+| Team use | Install it as a package in other repos, for several people at once (plan in `team-package/`) | two people finish two connected blocks without clashing | same id twice, same block claimed twice, contract changed halfway |
 | Spec | Check the contract against the RTL's ports by script | catches every planted mismatch | widths set by parameters, missing port, extra port |
 | Architecture | Fill in the size estimate from a quick synthesis of similar past blocks | estimate within 30% of real cells | no similar block yet |
 | RTL | Give the next run the failing test's digest up front | fewer calls before the first fix | failure is old, or the test itself is wrong |
@@ -36,4 +37,4 @@ One place for making this tool better. The loop for each idea:
 | Integration | Check children's contracts against each other before any wiring | catches planted width and clock mismatches | parameterised widths, unconnected ports |
 | Docs | Fill numbers in by script; the model writes only the prose | every number traces to a run | a metric is missing |
 
-Best next step: the orchestrator command. Every other process runs through it.
+Best next step: separate the tool from the project folder, the first step in `team-package/`.

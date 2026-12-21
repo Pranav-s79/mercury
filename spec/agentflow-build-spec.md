@@ -46,6 +46,7 @@ Tooling/                     (branch agentflow)
     dispatch.py              runs one role on one block; --dry-run, --selftest, --check-names
     digest.py                wraps a tool: full log to runs/<id>/full.log, digest to stdout
     sim.py                   lint, sim, formal and synth runners
+    orchestrate.py           picks the next step for a block; stops for the owner
     membank.py               block summary and search over all ledgers
     mutate.py gate.py lock.py common.py test_*.py
     lock.json                hashes of human-signed files
@@ -150,6 +151,10 @@ Turn caps: spec 60, arch 40, rtl 80, verif 80, triage 20, synth 40, pd 60, integ
 9. Exit codes: `bounds_violation` gives 1, a timeout or the turn cap 3, a CLI error 2, any other reason above 1, otherwise 0.
 
 Agent runs get `AGENTFLOW_ROLE`, `AGENTFLOW_BLK` and `AGENTFLOW_RUN_ID` in their environment. `lock.py sign` and `make grade` refuse to run when `AGENTFLOW_ROLE` is set.
+
+## Orchestrator
+
+`make next | go | approve | reject | retry` (`flow/orchestrate.py`) walks a block through spec, signature, arch, rtl, tests, G1, G2, pd with G3, and docs. It calls a role only when a stage is due or a gate failed, and stops where `designs/<blk>/flow.toml` says. State is `flow/state/<blk>.json`, committed. Refused inside an agent run. Reasons and limits: `ideas/orchestrator/NOTES.md`.
 
 ## Tool wrappers and gates
 

@@ -1,6 +1,7 @@
 ---
 tier: medium
 escalate_to: high
+independent_of: verif
 max_turns: 80
 cache_ttl: 5m
 check: lint

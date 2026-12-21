@@ -143,7 +143,7 @@ def resolve(role: str, meta: dict, blk: str, tier: str, forced: str | None, need
     avoid = None
     if meta.get("independent_of"):
         # Whoever last changed the RTL is its author, even if that run ended in a fail or a timeout.
-        rtl = f"designs/{blk}/rtl/"
+        rtl = f"designs/{blk}/{ {'rtl': 'rtl/', 'verif': 'tb/'}[meta['independent_of']] }"
         author = [r for r in runs_log() if r["block"] == blk and any(p.startswith(rtl) for p in r.get("changed", []))]
         if author:
             avoid = author[-1]["family"]

@@ -2,7 +2,7 @@
 tier: high
 max_turns: 80
 cache_ttl: 1h
-writes: designs/{blk}/rtl/, designs/{blk}/contract.json, docs/blocks/{blk}/
+writes: designs/{blk}/rtl/, docs/blocks/{blk}/
 reads: designs/, docs/blocks/
 ---
 # integrator

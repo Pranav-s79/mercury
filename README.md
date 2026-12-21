@@ -18,6 +18,18 @@ make versions                          # writes env/versions.txt
 
 The dispatcher ignores any agent CLI that resolves to a Windows binary under `/mnt/`. Agents must run inside Linux.
 
+## Running a block
+
+```bash
+make next                                  # where every block stands; runs nothing
+make go BLK=t1-uart                        # work until a person is needed (UPTO=rtl to stop early, ONCE=1 for one step)
+make approve BLK=t1-uart STAGE=arch        # or: make reject BLK=t1-uart STAGE=arch WHY="too big"
+make retry BLK=t1-uart                     # after it got stuck
+```
+
+By default it stops for your signature on the contract, then after architecture, verification and PD. The owner changes that per block in
+`designs/<blk>/flow.toml`; the settings are listed at the top of `flow/orchestrate.py`.
+
 ## Targets
 
 All targets take `BLK=<blk>` (default `t1-uart`). Each one prints a digest of 60 lines or less and writes the full log to `runs/<id>/full.log`.

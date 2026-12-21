@@ -13,7 +13,7 @@ export PATH := $(VENV)/bin:$(PATH)
 D     := $(PY) flow/digest.py
 ROLES := $(basename $(notdir $(wildcard flow/roles/*.md)))
 
-.PHONY: recall ref lint sim formal synth mutate gate0 gate1 gate2 gate3 pd grade agents-check versions selftest
+.PHONY: next go approve reject retry recall ref lint sim formal synth mutate gate0 gate1 gate2 gate3 pd grade agents-check versions selftest
 
 # Not a digest: recall already prints at most 3000 characters.
 recall:
@@ -35,6 +35,19 @@ gate0 gate1 gate2 gate3:
 pd:
 	@$(D) pd$(PD)-$(BLK)-s$(SEED) -- bash env/run_orfs.sh $(BLK) $(SEED) $(PD)
 
+# Who does what next. next runs nothing; the others are refused inside an agent run.
+O := $(PY) flow/orchestrate.py
+next:
+	@$(O) next $(if $(filter command,$(origin BLK)),$(BLK))
+go:
+	@$(O) go $(BLK) $(if $(UPTO),--upto $(UPTO)) $(if $(ONCE),--once)
+approve:
+	@$(O) approve $(BLK) $(STAGE)
+reject:
+	@$(O) reject $(BLK) $(STAGE) -- "$$WHY"
+retry:
+	@$(O) retry $(BLK)
+
 # Human only: the grader lives outside the bench and is refused inside an agent run.
 grade:
 	@if [ -n "$$AGENTFLOW_ROLE" ]; then echo "error: make grade is for humans"; exit 2; fi
@@ -48,4 +61,4 @@ versions:
 	@$(D) versions -- bash env/versions.sh
 
 selftest:
-	@$(D) selftest -- sh -c '$(PY) flow/common.py && $(PY) flow/test_membank.py && $(PY) flow/test_runners.py && $(PY) ideas/routing/test_routing.py && DIGEST_SELFTEST=1 $(PY) flow/digest.py'
+	@$(D) selftest -- sh -c '$(PY) flow/common.py && $(PY) flow/test_membank.py && $(PY) flow/test_runners.py && $(PY) flow/test_orchestrate.py && $(PY) ideas/routing/test_routing.py && DIGEST_SELFTEST=1 $(PY) flow/digest.py'
