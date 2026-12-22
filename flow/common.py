@@ -112,6 +112,11 @@ def main_guard(func) -> None:
         sys.exit(ERROR)
 
 
+def person() -> str:
+    """Whoever is at the keyboard, by their git name. Signatures and approvals are recorded under it."""
+    return subprocess.run(["git", "config", "user.name"], cwd=ROOT, capture_output=True, text=True).stdout.strip() or "unknown"
+
+
 def agent_env() -> bool:
     """Inside an agent run, or while a job is out with a sub-agent of the open session (session.py)."""
     return bool(os.environ.get("AGENTFLOW_ROLE")) or (RUNS / "job.json").is_file()

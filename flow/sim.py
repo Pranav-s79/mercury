@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -52,13 +53,21 @@ def need_rtl(blk: str, rtl: Path | None) -> list[Path] | None:
 
 # ---------------------------------------------------------------- ref
 def ref(blk: str, rtl: Path | None = None) -> int:
-    """The reference model imports on its own, without a simulator."""
+    """The contract lists the ports, and the reference model passes its own self-check without a simulator."""
+    try:
+        ports = json.loads((block_dir(blk) / "contract.json").read_text(encoding="utf-8")).get("ports")
+    except (OSError, ValueError, AttributeError) as exc:
+        print(f"ref: contract.json is missing or not a JSON object: {exc}")
+        return FAIL
+    if not isinstance(ports, list) or not ports or not all(isinstance(p, dict) and {"name", "dir", "width"} <= p.keys() for p in ports):
+        print("ref: contract.json needs ports: a list of {name, dir, width}")
+        return FAIL
     model = block_dir(blk) / "ref" / "model.py"
     if not model.is_file():
         print(f"ref: no designs/{blk}/ref/model.py")
         return FAIL
-    code = subprocess.run([sys.executable, "-B", "-c", "import model"], cwd=model.parent, timeout=60).returncode
-    print(f"ref: model.py {'imports' if code == 0 else 'does not import'}")
+    code = subprocess.run([sys.executable, "-B", "model.py"], cwd=model.parent, timeout=60).returncode
+    print(f"ref: contract.json ok; model.py {'ok' if code == 0 else f'FAIL, exit {code}'}")
     return PASS if code == 0 else FAIL
 
 
@@ -171,8 +180,15 @@ def formal(blk: str) -> int:
             codes.append(ERROR)
             continue
         prefix = out / f"formal_{script.stem}"
-        code = subprocess.run(["sby", "-f", "--prefix", str(prefix), script.name], cwd=out / "src" / "sva").returncode
-        workdirs = [d for d in out.glob(f"formal_{script.stem}*") if (d / "status").is_file()]
+        sby_log = out / f"{script.stem}.log"  # hundreds of progress lines; show only what went wrong
+        with sby_log.open("w") as stream:
+            code = sby(out / "src" / "sva", script.name, prefix, stdout=stream, stderr=subprocess.STDOUT)
+        for line in sby_log.read_text(errors="replace").splitlines():
+            if re.search(r"ERROR|[Aa]ssert failed|[Uu]nreached|not found|counterexample trace|Traceback|ModuleNotFound", line):
+                print(re.sub(r"^SBY +[\d:]+ \[(?:\S*/)?([^\]/]+)\]", r"\1", line))
+        started = [d for d in out.glob(f"formal_{script.stem}*") if d.is_dir()]
+        workdirs = [d for d in started if (d / "status").is_file()]
+        before = len(codes)
         if not workdirs:
             print(f"formal {script.name}: no status file (sby exit {code})")
             codes.append(ERROR)
@@ -180,11 +196,35 @@ def formal(blk: str) -> int:
         for wd in workdirs:
             status = (wd / "status").read_text().split()[0]
             log = (wd / "logfile.txt").read_text(errors="replace") if (wd / "logfile.txt").is_file() else ""
-            unreached = len(re.findall(r"[Uu]nreached cover", log))
-            print(f"formal {wd.name}: {status}" + (f", {unreached} unreached cover" if unreached else ""))
-            codes.append(FAIL if status == "FAIL" or unreached else
+            unreached = re.search(r"[Uu]nreached cover", log)
+            print(f"formal {wd.name}: {status}" + (", with unreached cover statements" if unreached else ""))
+            # sby ran and choked on the .sby or the SVA: that is the test writer's to fix, not a broken bench
+            codes.append(FAIL if status in ("FAIL", "ERROR") or unreached else
                          PASS if status == "PASS" else INCONCLUSIVE if status in ("UNKNOWN", "TIMEOUT") else ERROR)
+        # sby exits 0 only when every task passed: a killed or crashed run must not count on the tasks it finished
+        if len(workdirs) < len(started) or (code != 0 and all(c == PASS for c in codes[before:])):
+            print(f"ERROR: {script.name} did not finish: {len(workdirs)} of {len(started)} started tasks have a result (sby exit {code})")
+            codes.append(ERROR)
     return combine(codes)
+
+
+def sby(folder: Path, script: str, prefix: Path, limit: float = 1800, **kw) -> int:
+    """sby is a system tool: its `env python3` must not find our virtualenv, which lacks its modules.
+    A solver can hang for ever, so sby and everything it started is killed after `limit` seconds."""
+    ours = str(Path(sys.prefix) / "bin")
+    env = os.environ | {"PATH": os.pathsep.join(p for p in os.environ["PATH"].split(os.pathsep) if p != ours)}
+    proc = subprocess.Popen(["sby", "-f", "--prefix", str(prefix), script], cwd=folder, env=env, start_new_session=True, **kw)
+    try:
+        return proc.wait(limit)
+    except subprocess.TimeoutExpired:
+        print(f"ERROR: {script} was still running after {limit} s; stopped")
+        return ERROR
+    finally:  # also when make itself is interrupted: no solver may be left behind
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.wait()
 
 
 # ---------------------------------------------------------------- synth

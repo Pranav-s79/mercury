@@ -47,6 +47,8 @@ Tooling/                     (branch agentflow)
     digest.py                wraps a tool: full log to runs/<id>/full.log, digest to stdout
     sim.py                   lint, sim, formal and synth runners
     orchestrate.py           picks the next step for a block; stops for the owner
+    session.py               hands jobs to the sub-agents of an open AI session
+    init.py templates/       sets up another repo to use this tool; adds blocks to it
     membank.py               block summary and search over all ledgers
     mutate.py gate.py lock.py common.py test_*.py
     lock.json                hashes of human-signed files
@@ -66,7 +68,7 @@ Tooling/                     (branch agentflow)
 
 1. Write only inside your role's `writes:` paths. Changing a locked file fails the gate.
 2. Never read or list `../agentflow-hidden/` or anything named hidden.
-3. The author never verifies its own work: RTL and verif run on different model families.
+3. The author never verifies its own work: one agent writes the RTL, another the tests, and neither sees the other's work.
 4. No waivers by agents. Propose one in issues.md with a category; a human signs it.
 5. Run tools only through make targets. Use grep or tail on logs, never cat a whole log or VCD.
 6. Done means a gate exit code. Never claim done without one.
@@ -137,9 +139,9 @@ Turn caps: spec 60, arch 40, rtl 80, verif 80, triage 20, synth 40, pd 60, integ
 
 1. Read the role frontmatter and resolve the tier: `--tier`, else `--escalate`, else automatic escalation, else the role's tier.
 2. Pick the first usable backend: CLI on PATH, `key_env` set, model set where needed, family set.
-3. Author vs reviewer: with `independent_of: rtl`, skip the family of the last run that changed the block's `rtl/`, whatever its exit code. If no backend is left, exit 2. Never fall back to the same family.
+3. Author vs reviewer: with `independent_of: rtl`, skip the family of the last run that changed the block's `rtl/`, whatever its exit code. If no backend is left: with `independence = "agent"` (the default) use the best one of the same family and say so; with `"family"` (this bench) exit 2. Files matching the role's `hides:` are moved to a private folder under `runs/` for the length of the run. Reasons: `ideas/two-agents/NOTES.md`.
 4. Build the prompt in two parts:
-   - **Pinned prefix** (target 12,000 chars): AGENTS.md pointer, role body, writable paths, constraints.toml.
+   - **Pinned prefix** (target 12,000 chars): AGENTS.md pointer, role body, writable paths, sources to open, constraints.toml. In another repo the full AGENTS.md is included.
    - **Volatile part:** the block's memory summary (6,000 chars), the `make recall` hint naming its neighbours, and role memory. `--memory full` adds this role's earlier transcripts for the block (200,000 chars); `--memory none` drops the summary and the hint.
 5. Snapshot every bench file (`git ls-files -co --exclude-standard`). After the run, any created, changed or deleted file outside `writes:` is restored or removed, with a copy kept in `runs/<id>/reverted/`. The run fails with `bounds_violation`. Only one run may be active at a time.
 6. Fail with `ledger_not_updated` if the role writes under `docs/blocks/<blk>/` but changed nothing there. Fail with `memory_over_cap` if `memory/<role>.md` exceeds 200 lines (never truncate silently). Fail with `ledger_malformed` on a missing, duplicate or dangling id, and with `check_failed` if the role's `check:` (rtl: lint, spec: ref) does not pass.
@@ -154,7 +156,15 @@ Agent runs get `AGENTFLOW_ROLE`, `AGENTFLOW_BLK` and `AGENTFLOW_RUN_ID` in their
 
 ## Orchestrator
 
-`make next | go | approve | reject | retry` (`flow/orchestrate.py`) walks a block through spec, signature, arch, rtl, tests, G1, G2, pd with G3, and docs. It calls a role only when a stage is due or a gate failed, and stops where `designs/<blk>/flow.toml` says. State is `flow/state/<blk>.json`, committed. Refused inside an agent run. Reasons and limits: `ideas/orchestrator/NOTES.md`.
+`make next | go | sign | approve | reject | retry` (`flow/orchestrate.py`) walks a block through spec, signature, arch, rtl, tests, G1, G2, pd with G3, and docs. It calls a role only when a stage is due or a gate failed, and stops where `designs/<blk>/flow.toml` says. State is `flow/state/<blk>.json`, committed. Refused inside an agent run. Reasons and limits: `ideas/orchestrator/NOTES.md`.
+
+## Use in other repos
+
+- The tool folder holds scripts, roles and defaults. A project is any folder with `agentflow.toml`; designs, ledgers, state and `runs/` live there.
+- `init.py project` sets one up without overwriting anything. `make new BLK= SPEC=` adds a block.
+- Workers come from `~/.config/agentflow/tiers.toml`, never from the project.
+- `WORKER=session` makes the person's open AI session the worker: `make job` names a prompt file, `make done` hands the work in. While a job is out, signing and approving are refused.
+- Tried on a real block outside this folder: `ideas/trial/NOTES.md`.
 
 ## Tool wrappers and gates
 
@@ -179,7 +189,7 @@ The run folder is passed on as `AGENTFLOW_RUN_DIR`, so build products land next 
 - **Packages:** files that declare a package compile first. Constants of a shared package that the block does not use are neither linted as unused nor mutated.
 - **Gate result:** any fail gives 1, otherwise any error gives 2, all skipped gives 4, some skipped or inconclusive gives 3, else 0.
 - **Best copy:** on a G1 or G3 pass, rtl, tb and `pd/config.mk` are copied to `runs/best/<blk>/` with the source run id.
-- **Lock:** locked files are `designs/<blk>/spec.md`, `constraints.toml`, `contract.json` and `tb/public/*`. A human signs with `python3 flow/lock.py sign <blk>` inside WSL.
+- **Lock:** locked files are `designs/<blk>/spec.md`, `constraints.toml`, `contract.json` and `tb/public/*`. The owner signs with `make sign BLK=<blk>`, which also marks the open SPEC readings as accepted. A stub contract cannot be signed.
 - **Mutation (`mutate.py <blk> [--max N] [--seed S]`):**
   - Operators: `==`/`!=`, `1'b0`/`1'b1`, `+ 1`/`- 1`, `&&`/`||`, dropped `~`, `<<`/`>>`, sized decimal constant + 1, last bit of a binary constant.
   - Comments are skipped, and a random sample of 80 is taken by default.
@@ -195,7 +205,7 @@ Each role runs as a fresh instance per block and retires after writing the ledge
 | --- | --- | --- |
 | T0 pinned prefix | AGENTS.md pointer, role file, constraints; nothing volatile | about 3K tokens (12,000 chars) |
 | T1 working set | the block's files and tool digests, read by the agent | per role below |
-| T2 block memory | contract, metrics, open issues, then decisions and closed issues, newest first | 6,000 chars in the prompt; the rest listed by id |
+| T2 block memory | open issues, then decisions, metrics and closed issues, newest first; not the contract, which roles open themselves | 6,000 chars in the prompt; the rest listed by id |
 | T2b project memory | every block's entries, contracts, ADRs and lessons, through `make recall` | 3,000 chars per call |
 | T3 role memory | `memory/<role>.md` | 200 lines, append or adjust bullets only |
 

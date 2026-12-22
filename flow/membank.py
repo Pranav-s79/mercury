@@ -28,6 +28,7 @@ ENTRY = re.compile(rf"^- \**((?:{KINDS})-\d+)\b\**", re.M)
 REF = re.compile(rf"\b(?:([a-z][\w-]*)/)?((?:{KINDS})-\d+)\b|\badr/(\d{{4}})\b")
 HEAD = re.compile(rf"^\**(?:{KINDS})-\d+\**\s*")
 BUDGET = 3000  # chars, about 750 tokens
+CLIP = 1800  # longest single entry shown
 
 
 class Bank:
@@ -121,20 +122,24 @@ class Bank:
     def show(self, nid: str) -> str:
         """The entry, plus a pointer to every later entry that cites it: a superseded decision never
         shows up without the entry that replaced it."""
-        text = f"{nid}: {HEAD.sub('', self.nodes[nid])}\n"
+        body = HEAD.sub("", self.nodes[nid])
+        if len(body) > CLIP:  # else one long decision record is over every budget and can never be found
+            body = f"{body[:CLIP]}... (cut; the rest is in {self.source(nid)})"
+        text = f"{nid}: {body}\n"
         if self.back[nid]:
             text += "  cited by " + "; ".join(f"{b} \"{self._gist(b)}\"" for b in self.back[nid][:3]) + "\n"
         return text
 
     def pack(self, blk: str, cap: int) -> str:
-        """Pushed into the prompt: this block's contract and metrics, open issues, then decisions and
-        closed issues, newest first. Whatever does not fit is named by id so it can be recalled."""
-        mine = [n for n in self.nodes if n.startswith(f"{blk}/")]
+        """Pushed into the prompt: this block's open issues, then decisions, metrics and closed issues, newest
+        first. Whatever does not fit is named by id so it can be recalled. The contract is left out: a real one
+        fills the whole cap, and every role that needs it opens the file."""
+        mine = [n for n in self.nodes if n.startswith(f"{blk}/") and not n.startswith(f"{blk}/contract#")]
         def rank(n: str) -> int:
             if "#" in n:
-                return 0
-            return 2 if "/DEC-" in n else 1 if re.match(r"\s*\[open", HEAD.sub("", self.nodes[n])) else 3
-        order = [n for r in range(4) for n in (mine if r == 0 else reversed(mine)) if rank(n) == r]
+                return 2
+            return 1 if "/DEC-" in n else 0 if re.match(r"\s*\[open", HEAD.sub("", self.nodes[n])) else 3
+        order = [n for r in range(4) for n in reversed(mine) if rank(n) == r]
         text, left = "", []
         for n in order:
             line = self.show(n)
@@ -148,6 +153,12 @@ class Bank:
         return [p for p in self.problems if p.startswith(f"{blk}/")] + [
             f"{n} cites {r}, which does not exist" for n, refs in self.out.items()
             if n.startswith(f"{blk}/") for r in refs if r not in self.nodes]
+
+    def source(self, nid: str) -> str:
+        blk, name = nid.split("/", 1)
+        if blk == "adr":
+            return f"docs/adr/{name}-*.md"
+        return f"designs/{blk}/contract.json" if name.startswith("contract#") else f"docs/blocks/{blk}/"
 
     def _gist(self, nid: str) -> str:
         return re.sub(r"^\S+ (\[\w+\] )?(\([\d-]+\):? ?)?", "", self.nodes[nid].replace("\n", " "))[:120]

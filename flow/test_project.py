@@ -18,7 +18,7 @@ assert run("init.py", "project")[0] == 0 and (proj / "Makefile").read_text() == 
 assert (proj / ".gitignore").read_text().startswith("mine\nruns/*"); (proj / "AGENTS.md").write_text("ours")
 assert run("init.py", "project")[0] == 0 and (proj / "AGENTS.md").read_text() == "ours" and (proj / ".gitignore").read_text().count("runs/*") == 1
 assert run("init.py", "project", str(tool))[0] == 2
-ok("init keeps what is there and can be repeated")
+subprocess.run(["git", "init", "-q"], cwd=proj, check=True); ok("init keeps what is there and can be repeated")
 (proj / "spec.txt").write_text("a spec")
 for bad in ("../x", "Fifo", "a b", ""): assert run("init.py", "new", bad, "spec.txt")[0] == 2, bad
 assert run("init.py", "new", "pwm", "nope")[0] == 2 and not (proj / "designs/pwm").exists()
@@ -51,6 +51,14 @@ seen("triage"); assert (proj / "designs/pwm/rtl/p.sv").is_file()
 ok("files left hidden by a killed run are restored")
 
 seen("rtl", "(d/'rtl/p.sv').write_text('v2')")
+def told(*gates):
+    (proj / "runs/gates.jsonl").write_text("".join(json.dumps(g) + "\n" for g in gates))
+    old = set((proj / "runs").glob("*/prompt.md")); _, text = seen("triage"); new = set((proj / "runs").glob("*/prompt.md")) - old
+    assert len(new) == 1, text
+    return new.pop().read_text()
+gate = {"run_id": "r7", "block": "pwm", "gate": "G1", "exit_code": 1, "checks": {"lint": 0, "sim": 1, "mutation": 4}}
+assert "G1 did not pass\nsim fail. Log: runs/r7/full.log" in told(gate) and "did not pass" not in told(gate, gate | {"exit_code": 0})
+ok("an agent is told which check failed last and where the log is")
 _, t = seen("verif"); assert "separate agent that cannot see" in t
 workers("a", "b"); _, t = seen("verif"); assert "backend w1: usable" in t and "separate agent" not in t
 (proj / "agentflow.toml").write_text('independence = "family"\n'); workers("a"); code, t = run("dispatch.py", "verif", "--blk", "pwm"); assert code == 2 and "never falling back" in t
@@ -74,9 +82,12 @@ t = next_job(); assert "job: spec on pwm" in t
 prompt = (proj / t.split("the file ")[1].split(" and nothing")[0]).read_text(); assert "Agents propose, tools judge" in prompt and "# spec" in prompt
 for a in (("approve", "pwm", "arch"), ("go", "pwm"), ("reject", "pwm", "spec", "x")): assert run("orchestrate.py", *a)[0] == 2, a
 assert run("lock.py", "sign", "pwm")[0] == 2 and run("session.py", "done", "many")[0] == 2
-(proj / "designs/pwm/contract.json").write_text('{"ports": []}'); (proj / "designs/pwm/ref/model.py").write_text("x=1\n"); (proj / "docs/blocks/pwm/issues.md").write_text("# i\n- SPEC-1 [open] (2026-12-21): x\n")
+(proj / "designs/pwm/contract.json").write_text('{"ports": [{"name": "o", "dir": "out"}]}'); (proj / "designs/pwm/ref/model.py").write_text("raise SystemExit(1)\n"); (proj / "docs/blocks/pwm/issues.md").write_text("# i\n- SPEC-1 [open] (2026-12-21): x\n")
+assert run("sim.py", "ref", "pwm") == (1, "ref: contract.json needs ports: a list of {name, dir, width}\n")
+(proj / "designs/pwm/contract.json").write_text('{"ports": [{"name": "o", "dir": "out", "width": 1}]}'); assert "FAIL" in run("sim.py", "ref", "pwm")[1]; (proj / "designs/pwm/ref/model.py").write_text("x=1\n")
 assert run("session.py", "done", "1234")[0] == 0; text, _ = go.communicate(timeout=60)
 assert go.returncode == 0 and "sign needs a person" in text, text
-assert json.loads((proj / "runs/runs.jsonl").read_text().splitlines()[-1])["input_tokens"] == 1234 and run("lock.py", "sign", "pwm")[0] == 0 and "would run arch" in run("orchestrate.py", "next")[1]
+assert json.loads((proj / "runs/runs.jsonl").read_text().splitlines()[-1])["input_tokens"] == 1234 and "set it first" in run("lock.py", "sign", "pwm")[1]
+subprocess.run(["git", "config", "user.name", "ana"], cwd=proj, check=True); assert run("lock.py", "sign", "pwm")[0] == 0 and "would run arch" in run("orchestrate.py", "next")[1]
 ok("an open session works through jobs, its sub-agents cannot approve or sign, and tokens are counted")
 shutil.rmtree(base, ignore_errors=True); print("project tests ok")

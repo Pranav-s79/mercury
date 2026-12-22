@@ -3,7 +3,8 @@
 Usage: mutate.py <blk> [--max N] [--seed S] [--jobs J]
 Writes runs/<id>/mutation.json. Exit 0 if kill rate >= [gate] mutation_kill_min, else 1;
 4 when there is no RTL or no agent tests; 3 when no mutant compiles; 1 if the baseline fails.
-A mutant that fails to compile counts neither way.
+A mutant that fails to compile counts neither way, nor does one that is proved to behave exactly like the
+original at every param set: no test could ever tell it apart, and asking for one invites bad tests or waivers.
 """
 
 from __future__ import annotations
@@ -14,13 +15,14 @@ import os
 import random
 import re
 import shutil
+import subprocess
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import ERROR, FAIL, INCONCLUSIVE, PASS, SKIPPED, constraints, is_package, main_guard, rtl_dir, rtl_files  # noqa: E402
-from sim import run_dir, simulate, test_dirs  # noqa: E402
+from sim import param_sets, run_dir, sby, simulate, tag, test_dirs, top_of  # noqa: E402
 
 # (name, pattern, replacement). Each match site gives one mutant.
 OPERATORS = [
@@ -76,6 +78,25 @@ def mutants(files: list[Path]) -> list[dict]:
     return found
 
 
+def equivalent(blk: str, gold: list[Path], gate: list[Path], work: Path) -> bool:
+    """Proved, not guessed: same outputs for every input sequence, at every param set. Anything else is False.
+    ponytail: flops start at 0 in both, so a difference that needs an unreset flop to power up at 1 is missed."""
+    if any(" " in str(p) for p in (*gold, *gate)):
+        return False  # yosys scripts cannot name such files
+    top = top_of(blk)
+    for params in param_sets(blk):
+        load = lambda files, name: (f"read_verilog -sv {' '.join(map(str, files))}\n"  # noqa: E731
+                                    + "".join(f"chparam -set {k} {v} {top}\n" for k, v in params.items())
+                                    + f"prep -flatten -top {top}\ndesign -stash {name}\n")
+        script = work / f"same_{tag(params)}.sby"
+        script.write_text("[options]\nmode prove\ntimeout 30\n\n[engines]\nabc pdr\n\n[script]\n" + load(gold, "gold") + load(gate, "gate")
+                          + f"design -copy-from gold -as gold {top}\ndesign -copy-from gate -as gate {top}\n"
+                          "miter -equiv -flatten -make_assert gold gate miter\nsetundef -init -zero miter\nprep -top miter\n")
+        if sby(work, script.name, work / script.stem, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) != 0:
+            return False
+    return True
+
+
 def run_mutant(i: int, mut: dict, rtl: Path, out: Path, blk: str, dirs: list[Path]) -> tuple[str, dict]:
     work = out / f"m{i:03d}"
     shutil.copytree(rtl, work / "rtl")
@@ -83,7 +104,10 @@ def run_mutant(i: int, mut: dict, rtl: Path, out: Path, blk: str, dirs: list[Pat
     text = target.read_text(encoding="utf-8")
     target.write_text(text[:mut["start"]] + mut["replace"] + text[mut["end"]:], encoding="utf-8")
     code, detail = simulate(blk, rtl_files(work / "rtl"), dirs, work, quiet=True, first_fail=True)
-    return {PASS: "survived", FAIL: "killed"}.get(code, "invalid"), detail
+    result = {PASS: "survived", FAIL: "killed"}.get(code, "invalid")
+    if result == "survived" and equivalent(blk, rtl_files(rtl), rtl_files(work / "rtl"), work):
+        result = "equivalent"
+    return result, detail
 
 
 def main() -> int:
@@ -119,19 +143,19 @@ def main() -> int:
         for i, (mut, job) in enumerate(zip(pool, jobs)):
             mut["result"], mut["detail"] = job.result()
             results.append(mut["result"])
-            print(f"m{i:03d} {mut['op']:<16} {mut['file']}:{mut['line']:<4} {mut['result']}", flush=True)
-    killed, survived, invalid = (results.count(r) for r in ("killed", "survived", "invalid"))
+            print(f"m{i:03d} {mut['op']:<16} {mut['file']}:{mut['line']:<4} {mut['result']}{' (proved with abc pdr)' if mut['result'] == 'equivalent' else ''}", flush=True)
+    killed, survived, invalid, same = (results.count(r) for r in ("killed", "survived", "invalid", "equivalent"))
     counted = killed + survived
     rate = killed / counted if counted else None
     (out / "mutation.json").write_text(json.dumps({"kill_rate": rate, "killed": killed, "survived": survived,
-                                                    "invalid": invalid, "threshold": threshold,
+                                                    "invalid": invalid, "equivalent": same, "threshold": threshold,
                                                     "mutants": pool}, indent=1))
     alive = [f"m{i:03d} {m['file']}:{m['line']} {m['find']} -> {m['replace'] or '(dropped)'}" for i, m in enumerate(pool)
              if m["result"] == "survived"]
     print("survivors to kill next (first 8):\n  " + "\n  ".join(alive[:8]) if alive else "no survivors")
     if counted < 10:
         print(f"warning: only {counted} usable mutants, so the kill rate says little")
-    print(f"mutation: killed {killed}, survived {survived}, invalid {invalid}, "
+    print(f"mutation: killed {killed}, survived {survived}, invalid {invalid}, equivalent {same} (formal proof, not simulation), "
           f"kill rate {rate if rate is None else round(rate, 3)} (min {threshold})")
     if rate is None:
         return INCONCLUSIVE

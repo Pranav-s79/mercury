@@ -1,5 +1,5 @@
 """Run: python3 flow/test_membank.py"""
-import tempfile
+import json, tempfile
 from pathlib import Path
 
 from membank import Bank
@@ -23,7 +23,11 @@ assert b.recall("fifo/DEC-2", "uart")[0] == "fifo/DEC-2" and b.recall("RTL-3", "
 assert b.recall('") OR drop; --', "uart") is not None and b.recall("", "uart") == []  # query text is data
 assert sum(len(b.show(n)) for n in b.recall("depth burst parity", "uart", budget=200)) <= 200
 pack = b.pack("uart", 160)
-assert pack.startswith("uart/contract#tx") and "recall by id: " in pack and "RTL-1" in pack.splitlines()[-1]
+assert "contract#" not in pack and "recall by id: " in pack and "RTL-1" in pack.splitlines()[-1], pack
+put("designs/big/contract.json", json.dumps({"rules": "x" * 9000})); put("docs/adr/0009-big-x.md", "# zebra\n" + "y " * 5000)
+put("docs/blocks/big/issues.md", "- RTL-1 [open] (2026-01-01): broken\n- RTL-2 [fixed] (2026-01-01): old\n"); put("docs/blocks/big/decisions.md", "- DEC-1 (2026-01-01): d\n")
+big = Bank(root); assert big.pack("big", 60).startswith("big/RTL-1")                   # a big contract cannot push out an open issue
+assert big.recall("zebra", "big") == ["adr/0009"] and "docs/adr/0009-*.md)" in big.show("adr/0009")  # long entries are cut, not lost
 probs = "\n".join(b.problems_in("uart"))
 assert "defined twice" in probs and "without an id" in probs and "spi/DEC-1, which does not exist" in probs
 assert "invalid JSON" in b.problems_in("bad")[0]

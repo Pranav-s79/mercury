@@ -58,6 +58,12 @@ def test(name):
 
 @test("dropping a spec runs only the spec role, then waits for the signature")
 def _(): block(); assert go() == (0, "spec") and st("sign") == "wait" and go() == (0, "")
+@test("only the owner signs, never a stub, and signing accepts the open SPEC readings")
+def _():
+    block(flow='owner = ["ben"]'); refused(o.approve, "uart", "sign", has="belongs to ben"); (D / "uart/flow.toml").write_text(""); refused(o.approve, "uart", "sign", has="nothing to sign yet")
+    go(); f = T / "docs/blocks/uart/issues.md"; f.parent.mkdir(parents=True, exist_ok=True); f.write_text("- SPEC-1 [open] (2026-01-01): a\n- RTL-1 [open] (2026-01-01): b\n")
+    assert "1 open SPEC" in o.choose("uart", o.settings("uart"), o.load("uart"))[1]; o.approve("uart", "sign")
+    assert f.read_text().count("[open]") == 1 and "SPEC-1 [fixed]" in f.read_text() and st("sign") == "done" and lock.load()["uart"]["signed_by"] == "ana"
 @test("after signing: architecture only, then waits; rtl is not started")
 def _(): block(); go(); sign(); assert go() == (0, "arch") and st("arch") == "wait" and st("rtl") == "blocked"
 @test("after approval: rtl, then tests, then the gate, then waits")

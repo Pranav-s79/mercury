@@ -18,17 +18,23 @@ One place for making this tool better. The loop for each idea:
 | Shorter output when a tool passes | kept: small win | `digest/` |
 | Fix gates for designs with several files; run mutants in parallel | kept | `gates/` |
 | Check the agent's work by script, not by its word | kept | `dispatcher/` |
-| One command that hands out the work and stops where the owner wants | built, needs real runs | `orchestrator/` |
+| One command that hands out the work and stops where the owner wants | kept: ran one real block | `orchestrator/` |
 | Move a job to a stronger worker when it is too big or keeps filling up | kept, needs real runs | `routing/` |
+
+| Separate agents for RTL and tests, neither seeing the other's files | kept: caught 7 of 7 planted bugs | `two-agents/` |
+| Use the tool from any repo, with your open AI session doing the work | kept: one real block done that way | `trial/` |
+| Prove that a surviving mutant is identical, instead of asking for a waiver | kept: right on 20 of 20 | `trial/` |
 
 ## Next, by process
 
 | Process | Idea | What would prove it | Edge cases |
 | --- | --- | --- | --- |
 | Team use | Install it as a package in other repos, for several people at once (plan in `team-package/`) | two people finish two connected blocks without clashing | same id twice, same block claimed twice, contract changed halfway |
+| Memory | A new lesson waits until the owner accepts it | a planted false lesson never reaches a later prompt | owner is away, same lesson twice |
+| Memory | The gate writes `metrics.json`, not the agent | numbers always match the gate log | gate stopped halfway |
 | Spec | Check the contract against the RTL's ports by script | catches every planted mismatch | widths set by parameters, missing port, extra port |
 | Architecture | Fill in the size estimate from a quick synthesis of similar past blocks | estimate within 30% of real cells | no similar block yet |
-| RTL | Give the next run the failing test's digest up front | fewer calls before the first fix | failure is old, or the test itself is wrong |
+| RTL | Give the next run the failing test's digest up front (the log's name is there now) | fewer calls before the first fix | failure is old, or the test itself is wrong |
 | Verification | Run only tests affected by the changed file while iterating; all of them at the gate | same verdict as the full run on planted bugs | shared package changed, new file added |
 | Verification | Try mutants near changed lines first | finds survivors sooner at the same kill rate | nothing changed, change is only a comment |
 | Triage | Group failures by script and call a model only for new kinds | same groups as a hand-sorted set of logs | same error at different times, two errors in one log |
@@ -37,4 +43,4 @@ One place for making this tool better. The loop for each idea:
 | Integration | Check children's contracts against each other before any wiring | catches planted width and clock mismatches | parameterised widths, unconnected ports |
 | Docs | Fill numbers in by script; the model writes only the prose | every number traces to a run | a metric is missing |
 
-Best next step: separate the tool from the project folder, the first step in `team-package/`.
+Best next step: a spec of the owner's own through the whole flow, PD included. Then step 2 in `team-package/`.

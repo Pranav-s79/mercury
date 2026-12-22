@@ -18,7 +18,28 @@ make versions                          # writes env/versions.txt
 
 The dispatcher ignores any agent CLI that resolves to a Windows binary under `/mnt/`. Agents must run inside Linux.
 
+## Using it in your own repo
+
+Once per project, from inside WSL, with this folder cloned somewhere next to it:
+
+```bash
+python3 <this folder>/flow/init.py project .     # adds a Makefile, settings and rules; never overwrites a file
+make new BLK=fifo SPEC=notes/fifo.md             # starts a block from a spec; then edit designs/fifo/constraints.toml
+make next                                        # what is next, for every block
+```
+
+The work can be done by the AI session you already have open. Ask it to run the block, and it follows the project's `AGENTS.md`:
+`make go BLK=fifo WORKER=session` in the background, then `make job`, one fresh sub-agent per job, `make done`.
+It asks you before anything is signed or approved, and approvals are recorded under your git name.
+
+To use agent CLIs instead, copy `flow/tiers.toml` to `~/.config/agentflow/tiers.toml` and edit it. Which workers you have is personal: a
+project can never supply a command to run.
+
 ## Running a block
+
+```bash
+make sign BLK=t1-uart                      # you accept the contract and the open readings of the spec
+```
 
 ```bash
 make next                                  # where every block stands; runs nothing
@@ -37,7 +58,7 @@ All targets take `BLK=<blk>` (default `t1-uart`). Each one prints a digest of 60
 | Target | What it runs |
 | --- | --- |
 | `recall` | `Q="words or ids"`: search every block's decisions, issues, contracts, ADRs and lessons; no `Q` prints the block's summary |
-| `ref` | the reference model imports without a simulator |
+| `ref` | the contract lists its ports; the reference model passes its own self-check |
 | `lint` | `verilator --lint-only -Wall` at every param set |
 | `sim` | cocotb on Icarus (`-g2012`, timescale 1ns/1ps) at every param set; `TESTS=public\|agent\|all` |
 | `formal` | every `sva/*.sby`; PASS with no unreached cover |
@@ -51,7 +72,7 @@ All targets take `BLK=<blk>` (default `t1-uart`). Each one prints a digest of 60
 
 Exit codes: 0 pass, 1 fail, 2 error, 3 inconclusive, 4 skipped. `make` reports any nonzero code as a failure. The digest's first line (`== name: exit N`) carries the flow code, and scripts called directly return it unchanged.
 
-Locked files (`designs/<blk>/spec.md`, `constraints.toml`, `contract.json`, `tb/public/*`) are signed by a human with `python3 flow/lock.py sign <blk>`. Every gate rechecks the lock.
+Locked files (`designs/<blk>/spec.md`, `constraints.toml`, `contract.json`, `tb/public/*`) are signed by the block's owner with `make sign BLK=<blk>`. Every gate rechecks the lock.
 
 ## Tiers and dispatch
 
@@ -64,7 +85,8 @@ python3 flow/dispatch.py verif --blk t1-uart [--tier T] [--backend B] [--escalat
 
 The dispatcher:
 - takes the first usable backend: CLI on PATH, `key_env` set, model filled where needed;
-- keeps verif on a different family from whoever last changed the RTL, and exits 2 rather than falling back to the same family;
+- hides the RTL from the test writer and the tests from the RTL writer while each works;
+- prefers another model family for verif than the one that last changed the RTL. With `independence = "family"` in `agentflow.toml` (set here) it exits 2 rather than use the same one;
 - reverts any write outside the role's `writes:` (`bounds_violation`);
 - keeps a copy of anything it reverts in `runs/<id>/reverted/`, and allows one run at a time;
 - fails a run that should have touched the ledger and didn't (`ledger_not_updated`), left a bad id (`ledger_malformed`) or fails the role's own check (`check_failed`);

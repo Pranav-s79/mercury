@@ -17,7 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import ERROR, FAIL, NAMES, ROOT, new_run  # noqa: E402
 
 MAX_LINES, WIDTH, CONTEXT, TAIL, PASS_TAIL = 60, 200, 10, 15, 6
-ERROR_RE = re.compile(r"(%Error|\berror\b|\bfatal\b|\bFAIL\b(?!=)|Traceback)", re.I)
+# Not the bare word: designs have ports called error, and test names and docstrings mention them.
+ERROR_RE = re.compile(r"(%Error|\b[Ee]rror:|\bsyntax error\b|\bERROR\b|\b(fatal|Fatal|FATAL)\b|\bFAIL\b(?!=)|\bfail\b(?!=)|Traceback)")
 WARN_RE = re.compile(r"(%Warning|\bwarning\b)", re.I)
 
 
@@ -38,7 +39,7 @@ def digest(name: str, code: int, lines: list[str], log: Path) -> list[str]:
         out.append("-- last lines:")
         out += [f"{i + 1:>6}| {lines[i]}" for i in range(shown_tail, len(lines))]
     out.append(f"-- full log: {log.relative_to(ROOT).as_posix()}")
-    out = [line.replace(f"{ROOT.as_posix()}/", "") for line in out]
+    out = [line.replace(f"{ROOT.as_posix()}/", "").replace("runs/.hidden/", "") for line in out]
     out = [line if len(line) <= WIDTH else line[:WIDTH - 3] + "..." for line in out]
     assert len(out) <= MAX_LINES
     return out
@@ -73,6 +74,7 @@ if __name__ == "__main__":
         assert len(out) <= MAX_LINES and any("%Error" in line for line in out), out
         ok = digest("t", 0, lines, ROOT / "runs" / "x" / "full.log")
         assert len(ok) <= 9 and not any("%Error" in line for line in ok), ok
+        assert ERROR_RE.search("a.sv:3: error: x") and ERROR_RE.search("ERROR: y") and not ERROR_RE.search("the error flag stays high")
         print("digest self-check ok")
         sys.exit(0)
     sys.exit(main())

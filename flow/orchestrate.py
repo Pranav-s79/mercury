@@ -34,7 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lock  # noqa: E402
 from common import (ERROR, FAIL, INCONCLUSIVE, PASS, ROOT, RUNS, SKIPPED, TOOL, FlowError, agent_env, block_dir,  # noqa: E402
-                    constraints, main_guard, sha256)
+                    constraints, main_guard, person, sha256)
 from membank import Bank  # noqa: E402
 
 LOCKED = ["spec.md", "constraints.toml", "contract.json", "tb/public/*"]
@@ -133,10 +133,6 @@ def over_budget(blk: str, cfg: dict) -> str:
     return f"budget used up ({used:,} of {limit:,} tokens); raise budget_tokens to go on" if limit is not None and used >= limit else ""
 
 
-def person() -> str:
-    return subprocess.run(["git", "config", "user.name"], cwd=ROOT, capture_output=True, text=True).stdout.strip() or "unknown"
-
-
 def tokens_used(blk: str) -> int:
     path, total = RUNS / "runs.jsonl", 0
     for line in path.read_text(encoding="utf-8").splitlines() if path.is_file() else []:
@@ -175,7 +171,7 @@ def survey(blk: str, cfg: dict, state: dict, seen: tuple = ()) -> dict[str, tupl
                 continue
         rec, now = state.get(stage, {}), inputs(blk, stage)
         if stage == "sign":
-            out[stage] = ("done", "signed") if signed(blk) else ("wait", f"read designs/{blk}/contract.json, then: python3 flow/lock.py sign {blk}")
+            out[stage] = ("done", "signed") if signed(blk) else ("wait", sign_note(blk))
             continue
         current = rec.get("inputs") == now
         if current and rec.get("approved_by"):
@@ -192,6 +188,13 @@ def survey(blk: str, cfg: dict, state: dict, seen: tuple = ()) -> dict[str, tupl
             why = "rejected" if rec.get("rejected") else "the files it was based on changed" if rec and not current else f"round {rec['tries'] + 1}" if rec.get("tries") else ""
             out[stage] = ("ready", why)
     return out
+
+
+def sign_note(blk: str) -> str:
+    path = ROOT / "docs" / "blocks" / blk / "issues.md"
+    count = len(re.findall(r"(?m)^- SPEC-\d+ \[open\]", path.read_text(encoding="utf-8"))) if path.is_file() else 0
+    also = f" and the {count} open SPEC readings in docs/blocks/{blk}/issues.md" if count else ""
+    return f"read designs/{blk}/contract.json{also}, then: make sign BLK={blk}"
 
 
 def signed(blk: str) -> bool:
@@ -339,8 +342,13 @@ def check_owner(blk: str, cfg: dict) -> None:
 def approve(blk: str, stage: str) -> int:
     cfg, state = settings(blk), load(blk)
     check_owner(blk, cfg)
+    if person() == "unknown":
+        raise FlowError("this is recorded under your name; set it first: git config --global user.name \"...\"")
     if stage == "sign":
-        raise FlowError(f"sign with: python3 flow/lock.py sign {blk}")
+        status, note = survey(blk, cfg, state)["sign"]
+        if status == "blocked":
+            raise FlowError(f"nothing to sign yet: {note}")
+        return lock.sign(blk)
     status, note = survey(blk, cfg, state)[stage]
     keep = status == "ready" and state.get(stage) and not state[stage].get("rejected") and STAGES[stage][3] and produced(blk, stage)
     if status != "wait" and not keep:  # keep: something it was based on changed, and the person says it still holds

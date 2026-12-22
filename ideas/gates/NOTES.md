@@ -11,4 +11,4 @@ Status: accepted, Dec 21 2026. Evidence: `ideas/gates/`, `ideas/digest/`. Fixtur
 
 Rejected: caching gate results by input hash. With mutation skipped on failures, repeats are cheap, and a wrong hit would hide a failure.
 
-Known limits: Yosys 0.33 cannot parse `import pkg::*` (noted in `memory/rtl.md`). Speedup from parallel mutation was measured only on a loaded machine (20.8 s to 13.6 s).
+Known limits: Yosys 0.33 cannot parse `import pkg::*` (noted in `memory/rtl.md`). Mutation with 4 workers instead of 1: 4.8 s to 1.7 s on an idle machine, 20.8 s to 13.6 s on a loaded one.

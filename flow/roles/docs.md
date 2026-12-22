@@ -3,7 +3,7 @@ tier: low
 max_turns: 20
 cache_ttl: 5m
 writes: docs/blocks/{blk}.md
-reads: designs/{blk}/, docs/blocks/{blk}/, docs/adr/, runs/runs.jsonl
+reads: designs/{blk}/, docs/blocks/{blk}/, docs/adr/*-{blk}-*.md, runs/gates.jsonl (checks passed; run ids), runs/<id>/full.log of those runs
 ---
 # docs
 Write docs/blocks/{blk}.md, 80 lines or less.

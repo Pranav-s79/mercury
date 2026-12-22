@@ -1,9 +1,11 @@
-"""Run: python3 flow/test_runners.py   (no EDA tools needed)"""
+"""Run: python3 flow/test_runners.py   (the last check needs sby, and is skipped without it)"""
+import shutil
 import tempfile
 from pathlib import Path
 
 import gate
 from common import FAIL, PASS, SKIPPED, rtl_files
+import mutate
 from mutate import mutants
 
 d = Path(tempfile.mkdtemp())
@@ -20,4 +22,28 @@ gate.CHECKS["G1"] = [("lint", lambda b: FAIL), ("sim", lambda b: PASS), ("mutati
 gate.append_jsonl = lambda path, rec: calls.append(rec["checks"])
 gate.sys.argv = ["gate.py", "G1", "t1-uart"]
 assert gate.main() == FAIL and calls == [{"lint": FAIL, "sim": PASS, "mutation": SKIPPED}]  # no mutation run on failing RTL
+# a stand-in sby: what counts is the whole run, not the tasks that happened to finish
+import os, sim  # noqa: E401
+fake, blk = d / "bin", d / "blk"
+for sub in (fake, blk / "sva", blk / "rtl", d / "o"): sub.mkdir(parents=True)
+(blk / "sva/t.sby").write_text("[options]\nmode bmc\n"); (blk / "rtl/t.v").write_text("module t; endmodule")
+sim.block_dir, sim.rtl_dir, old_path = (lambda b: blk), (lambda b: blk / "rtl"), os.environ["PATH"]
+def formal(script: str) -> int:
+    out = Path(tempfile.mkdtemp()); (fake / "sby").write_text(f"#!/bin/sh\np=$3\nt() {{ mkdir ${{p}}_$1; [ -z $2 ] || echo $2 > ${{p}}_$1/status; }}\n{script}\n"); (fake / "sby").chmod(0o755)
+    sim.run_dir = lambda name: out
+    return sim.formal("x")
+os.environ["PATH"] = f"{fake}:{old_path}"
+assert formal("t a PASS; t b PASS") == PASS
+assert formal("t a PASS; t b") == 2                       # one task never got a result
+assert formal("t a PASS; kill -9 $$") == 2                # killed before the next task even started
+assert formal("t a PASS; t b FAIL; exit 2") == FAIL and formal("t a PASS; t b ERROR; exit 16") == FAIL and formal("exit 1") == 2
+os.environ["PATH"] = old_path
+if shutil.which("sby"):  # the reset value of q is never seen, because v masks it; dropping the ~ is seen
+    src = ("module t(input clk, input rst_n, input d, output y); reg q, v; assign y = v & ~q;\n"
+           "always @(posedge clk or negedge rst_n) if (!rst_n) begin q <= 1'b0; v <= 1'b0; end else begin q <= d; v <= 1'b1; end\nendmodule\n")
+    mutate.top_of, mutate.param_sets, same = lambda b: "t", lambda b: [{}], {}
+    for name, a, b in (("gold", "", ""), ("reset", "q <= 1'b0; v", "q <= 1'b1; v"), ("invert", "~q", "q"), ("broken", "endmodule", "")):
+        (d / name).mkdir(); (d / name / "t.v").write_text(src.replace(a, b) if a else src)
+        same[name] = mutate.equivalent("x", [d / "gold/t.v"], [d / name / "t.v"], d / name)
+    assert same == {"gold": True, "reset": True, "invert": False, "broken": False}, same
 print("runner tests ok")

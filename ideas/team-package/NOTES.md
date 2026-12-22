@@ -1,6 +1,6 @@
 # Turning this into a package a chip team can use
 
-Status: plan, not built. From three research passes on Dec 21; "guess" marks our own judgement. Sources were partly read as search summaries.
+Status: step 1 is built and tried on one block (`ideas/trial/`), except the one-line install; the rest is a plan. From three research passes on Dec 21; "guess" marks our own judgement. Sources were partly read as search summaries.
 
 ## How it would look for a member
 ```
@@ -33,7 +33,7 @@ Not chosen: copying the scripts in from a template or a git submodule, because b
 - Proposed default: stop after architecture until the lead releases a block. Never automatic: signing the contract, waivers, tapeout.
 - Add a short test plan the lead approves together with the architecture. OpenTitan reviews the test plan before its first verification milestone.
 - Budgets at three levels: block (built), person, project.
-- One-subscription users: today verification refuses to run without a second model family. They need an explicit, visible setting for "same family allowed".
+- One-subscription users: today verification refuses to run without a second model family. Built: `independence` in `agentflow.toml`.
 
 ## Tokens
 - Try several cheap versions and let the checks pick. One study went from 61.5% to 69.9% with 5 tries, but every try costs tokens.
@@ -47,7 +47,7 @@ Not chosen: copying the scripts in from a template or a git submodule, because b
 - Hidden tests go in a separate private repo that only CI can use. A deny rule is not real isolation.
 
 ## Build order
-1. Separate the tool from the project folder, `init`, and per-person worker settings. Everything else depends on this.
+1. (built) Separate the tool from the project folder, `init`, and per-person worker settings. Everything else depends on this.
 2. One file per decision and issue, claims, owner and backup.
 3. Test plan stage, release per block, contract-change approvals.
 4. CI checks, then the token ideas, tested one at a time.

@@ -49,7 +49,7 @@ reject:
 retry:
 	@$(O) retry $(BLK)
 sign:
-	@$(PY) $(TOOL)/flow/lock.py sign $(BLK)
+	@$(O) approve $(BLK) sign
 # A new block from a spec: make new BLK=fifo SPEC=path/to/spec.md
 new:
 	@$(PY) $(TOOL)/flow/init.py new $(BLK) "$(SPEC)"

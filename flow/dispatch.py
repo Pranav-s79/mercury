@@ -24,7 +24,7 @@ import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (ERROR, FAIL, HIDDEN, INCONCLUSIVE, PASS, ROOT, RUNS, TOOL, FlowError, append_jsonl, bench_files,  # noqa: E402
+from common import (ERROR, FAIL, HIDDEN, INCONCLUSIVE, NAMES, PASS, ROOT, RUNS, SKIPPED, TOOL, FlowError, append_jsonl, bench_files,  # noqa: E402
                     block_dir, main_guard, new_run)
 from membank import Bank  # noqa: E402
 
@@ -202,6 +202,17 @@ def cli_env(backend: dict, meta: dict) -> dict[str, str]:
 
 
 # ---------------------------------------------------------------- context pack
+def last_gate(blk: str) -> str:
+    """The block's latest gate run, when it did not pass: what failed and where the log is."""
+    path = RUNS / "gates.jsonl"
+    runs = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()] if path.is_file() else []
+    last = next((r for r in reversed(runs) if r["block"] == blk), None)
+    if last is None or last["exit_code"] == PASS:
+        return ""
+    bad = [f"{c} {NAMES[code]}" for c, code in last["checks"].items() if code not in (PASS, SKIPPED)]
+    return f"\n## Latest gate run: {last['gate']} did not pass\n{', '.join(bad)}. Log: runs/{last['run_id']}/full.log\n"
+
+
 def context(role: str, meta: dict, body: str, blk: str, memory: str) -> str:
     cons = (block_dir(blk) / "constraints.toml").read_text(encoding="utf-8")
     # T0: pinned, identical bytes on every run of this role and block, so it caches.
@@ -209,6 +220,7 @@ def context(role: str, meta: dict, body: str, blk: str, memory: str) -> str:
               + (f"The hard rules below override everything else.\n\n{(TOOL / 'AGENTS.md').read_text(encoding='utf-8')}\n"
                  if ROOT != TOOL else "Follow AGENTS.md in the bench root; its hard rules override everything below.\n\n") +
               f"## Role\n{body}\n\n## You may write only\n" + "\n".join(f"- {w}" for w in meta["writes"])
+              + "\n\n## Your sources, besides the files you write (open what you need)\n" + "\n".join(f"- {r}" for r in meta["reads"])
               + f"\n\n## Constraints (designs/{blk}/constraints.toml)\n{cons}\n")
     if len(prefix) > PREFIX_CAP:
         print(f"warning: pinned prefix is {len(prefix)} chars, over the {PREFIX_CAP} char target")
@@ -219,6 +231,7 @@ def context(role: str, meta: dict, body: str, blk: str, memory: str) -> str:
                      + f"\nEverything else on record (neighbours: {', '.join(neighbours) or 'none'}; closed issues, ADRs, "
                        "other roles' lessons) is one call away. Ask before you assume something about another block:\n"
                        f"make recall BLK={blk} Q=\"words or ids, e.g. lsu/DEC-6\"\n")
+    parts.append(last_gate(blk))
     mem = ROOT / "memory" / f"{role}.md"
     parts.append(f"\n## Role memory (memory/{role}.md)\n" + (mem.read_text(encoding="utf-8") if mem.is_file() else "(empty)\n"))
     if memory == "full":
@@ -468,7 +481,7 @@ cmd = ["{py}", "-c", "print('{{}}')"]
         # 3. rtl escalates after two different RTL versions failed G1, not on repeats or weak mutation scores
         gates = tmp / "runs" / "gates.jsonl"
         entry = lambda rtl, check: append_jsonl(gates, {"block": "t1-uart", "gate": "G1", "rtl": rtl,  # noqa: E731
-                                                        "checks": {check: FAIL}})
+                                                        "run_id": "fake", "exit_code": FAIL, "checks": {check: FAIL}})
         entry("v1", "sim"), entry("v1", "sim"), entry("v2", "mutation")
         assert "tier medium" in run("rtl", "--blk", "t1-uart", "--dry-run").stdout
         entry("v3", "lint")

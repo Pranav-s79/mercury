@@ -26,6 +26,11 @@ A separate agent, blind to the design, wrote 8 blocks of ledgers (171 entries) a
 - **Pull** everything else with `make recall BLK=<blk> Q="words or ids"`, 3,000 characters at most.
 - **Keep the graph's edges, drop the walk.** Each result names the entries that cite it. Plain search handed over a superseded decision without its replacement in 2 of 10 cases; with citations, 0.
 
+**Changed after the first real block** (`ideas/trial/`): the contract is no longer in the summary. A real one is about 6,000 characters, which
+filled the cap and pushed open issues out. Roles open the contract file themselves. On this question set the choice now scores 54 of 60 instead of
+57; the three lost are contract questions, which the set does not count as answered by that file. Entries over 1,800 characters are now cut with a
+pointer to the file; before, a decision record longer than the search limit could never be found at all.
+
 ## The hardware analogy, where it held
 Levels (prompt, own block, whole project) and banking by block are useful. Coherence is solved by not caching: the index is rebuilt
 from the ledger files on every call (0.7 s for 412 entries), so there is no second store to go stale. Eviction is not needed at this size.
