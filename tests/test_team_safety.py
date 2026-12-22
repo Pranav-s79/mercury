@@ -84,6 +84,7 @@ assert "ticket missing" in o("bo", "sync", code=2) and not (b / ".git/MERGE_HEAD
 real = shutil.which("git"); (base / "wrap").mkdir(); w = base / "wrap/git"; lost = {"PATH": f"{base}/wrap:{env['PATH']}"}
 w.write_text(f'#!/bin/sh\nif [ "$1" = push ] && [ -f {base}/drop ]; then rm {base}/drop; {real} "$@"; echo "the remote end hung up" >&2; exit 128; fi\nexec {real} "$@"\n'); w.chmod(0o755)
 for step in (("take", "left"), ("share", "left", "--keep"), ("share", "left")): (base / "drop").touch(); o("bo", *step, **lost); assert not (base / "drop").exists()
+(base / "drop").touch(); assert "on its way" in o("bo", "change", "right", "--why", "add parity", **lost) if o("kim", "take", "right") else 0; o("kim", "share", "right")
 o("bo", "take", "left"); mark = sh("git rev-parse refs/worktree/agentflow/left", b); sh(f"git update-ref -d refs/worktree/agentflow/left; git update-ref refs/worktree/agentflow-next/left {mark}", b); assert "you already have left" in o("bo", "take", "left"); o("bo", "share", "left")
 ok("a push that arrived while its answer got lost, or a crash right after it, does not lock anyone out")
 
@@ -94,7 +95,8 @@ o("ana", "sync"); o("ana", "take", "left"); o("ana", "take", "right"); c = a / "
 ports("ana", "left", "p1"); o("ana", "share", "left", "--keep"); ports("ana", "left", "hers"); ports("ana", "right", "x"); o("ana", "share", "right", code=0)
 o("bo", "take", "left", "--why", "ana left the team"); ports("bo", "left", "his"); o("bo", "share", "left"); o("kim", "sync"); t = o("kim", "next")
 assert json.loads((k / "flow/lock/left.json").read_text())["rev"] == 2 and "left changed its ports; does this block still fit" in t, t
-t = sh(f"{sys.executable} {tool}/flow/report.py review right", k); assert "- in    hers [1]" in t and "+ in    his [1]" in t and "Does right still fit?" in t, t
+t = sh(f"{sys.executable} {tool}/flow/report.py review right", k); assert "- in    hers [1]" in t and "+ in    his [1]" in t and "Does right still fit?" in t and "as before: none" in t and "yes, it still fits" in t and "still fit make" not in t, t
+o("kim", "take", "right"); assert "it fits left revision 2" in o("kim", "approve", "right", "--stage", "sign"); sh(f"{sys.executable} {tool}/flow/report.py report right", k, 1); assert "Confirmed to fit the ports of: left (revision 2)" in (k / "docs/signoff/right.md").read_text(); o("kim", "share", "right")
 ok("a neighbour signed twice under the same number: the owner is asked, and sees the ports they signed against the ones there now")
 
 assert (a / ".gitattributes").read_text() == "* text=auto eol=lf\n" and o("kim", "take", "right") and "team: kim has it" in o("bo", "next", "right") and "not in your copy" not in o("bo", "next", "left"); sh("git checkout -q --detach", b); o("bo", "next"); sh("git switch -q main", b)

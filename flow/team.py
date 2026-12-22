@@ -330,7 +330,11 @@ def ask(blk: str, why: str, spec: str | None, base: str) -> str:
     note = {"id": aid, "by": person(), "why": why, "spec": "yes" if tree else "no",
             "at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")}
     new = git("commit-tree", git("mktree", stdin=tree), "-m", json.dumps(note))
-    git("push", "-q", remote(), f"{new}:{ASKS}{blk}/{aid}")
+    done = run("push", "-q", remote(), f"{new}:{ASKS}{blk}/{aid}")
+    if done.returncode:
+        fetch()
+        if sha(f"{ASKS}{blk}/{aid}") != new:  # else it arrived, and only the answer got lost
+            raise FlowError(f"could not send it: {done.stderr.strip()[-600:]}")
     git("update-ref", f"{ASKS}{blk}/{aid}", new)
     return aid
 
@@ -375,7 +379,7 @@ def news(blks: list[str]) -> tuple[dict[str, str], list[str]]:
         if now and now["state"] == "taken":
             text.append("you have it" if mine(blk) else f"{now['by']} has it since {now['at']}")
         if now and now["commit"] and not has(blk, now["commit"]):
-            text.append(f"newer work was shared on {now['branch']}" + (": make sync" if now["branch"] == here else ""))
+            text.append(newest(blk, now))
         text += [f"{a['by']} asks: {a['why'] or 'a new spec'}" + (f" (yes or no: make review BLK={blk})" if mine(blk) else "") for a in asks(blk)]
         text += [f"your change ({a['why'] or 'a new spec'}) got a no. {a['answer']}" for a in asks(blk, refused=True) if a["by"] == person() and a["at"][:10] >= week]
         if blk in blks:

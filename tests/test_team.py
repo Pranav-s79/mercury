@@ -116,7 +116,7 @@ sh("git add -A; git commit -qm mine", a); t = o("ana", "take", "left", code=2); 
 sh("git reset -q --hard origin/main", a); ok("taking a block over: the first holder is told, cannot push over it, keeps their files, and a clash is named, not half merged")
 
 sh("git switch -q -c work", b); o("bo", "take", "left"); (b / "designs/left/spec.md").write_text("on a branch\n"); o("bo", "share", "left")
-t = o("lea", "take", "left", code=2); assert "newest work on left, shared by bo, is on branch work" in t and "newer work was shared on work" in o("lea", "next")
+t = o("lea", "take", "left", code=2); assert "newest work on left, shared by bo, is on branch work" in t and "is on branch work, and not in yours" in o("lea", "next")
 sh("git fetch -q; git merge -q --squash origin/work; git commit -qm squashed; git push -q", base / "lea"); o("lea", "take", "left"); o("lea", "share", "left")
 sh("git switch -q main", b); o("bo", "sync"); ok("work on a branch with a pull request: nobody starts from an older version, also after a squash")
 

@@ -81,8 +81,7 @@ def review(blk: str) -> int:
     for a in wishes:
         print(f"=== {blk}: {a['by']} asks for a change, {a['at']}\n\n{a['why'] or 'a new spec'}\n")
         if a["text"] is not None:
-            now = (block_dir(blk) / "spec.md").read_text(encoding="utf-8").splitlines()
-            print("\n".join(difflib.unified_diff(now, a["text"].splitlines(), "spec.md now", "spec.md as asked", lineterm="", n=1)) + "\n")
+            print("\n".join(difflib.unified_diff(a["base"].splitlines(), a["text"].splitlines(), "the spec they started from", "as they want it", lineterm="", n=1)) + "\n")
         print(f'yes: make change BLK={blk} ASK={a["id"]}      the contract is updated, and you sign what changed\n'
               f'no:  make reject BLK={blk} ASK={a["id"]} WHY="what they should know"\n')
     if not waits and not wishes:
@@ -90,7 +89,7 @@ def review(blk: str) -> int:
         return PASS
     for stage in waits:
         rec, adopt = state.get(stage, {}), "already there" in view[stage][1]
-        print(f"=== {blk}: {stage}. {view[stage][1].split(': make review')[0]}\n")
+        print(f"=== {blk}: {stage}. {re.sub(r"[:?] make review.*", "", view[stage][1])}\n")
         if stage == "sign":
             last, c = lock.rev(blk), sim.contract(blk)
             asked = entries(blk, "changes.md", "open")
@@ -109,8 +108,9 @@ def review(blk: str) -> int:
                 sides = [[f"{p['dir']:5} {p['name']} [{p['width']}]" for p in side] for side in (then, now)]
                 rest = lock.changes(name, since, ("contract.json",), lock.rev(name), frozenset({"ports"}))
                 print(f"{name}, which this block connects to, has other ports since revision {lock.rev(name)}:\n"
-                      + "\n".join(f"  {x}" for x in difflib.ndiff(*sides) if x[0] in "+-") + (f"\n\nWhat else changed in its contract:\n{rest}" if rest else "")
-                      + f"\n\nDoes {blk} still fit? If something in {blk} has to change: make change BLK={blk} WHY=\"...\"\n")
+                      + "\n".join(f"  {x}" for x in difflib.ndiff(*sides) if x[0] in "+-")
+                      + f"\n  as before: {', '.join(p['name'] for p in now if p in then) or 'none'}" + (f"\n\nWhat else changed in its contract:\n{rest}" if rest else "")
+                      + f"\n\nDoes {blk} still fit?\n")
             if unclear := lock.unseen(blk):
                 print("{'Agents found this wrong or unclear in it. Yes accepts what each entry proposes' if o.unchanged(blk) else 'The spec was unclear here. Signing accepts these readings'}:\n" + "\n".join(unclear) + "\n")
         elif stage == "arch":
@@ -128,6 +128,9 @@ def review(blk: str) -> int:
             print(f"when you have changed something: make retry BLK={blk}\n")
             continue
         why = ' WHY="why the skipped checks are acceptable"' if rec.get("result") == o.INCONCLUSIVE else ""
+        if stage == "sign" and o.unchanged(blk) and not lock.unseen(blk):  # only a neighbour moved
+            print(f'yes, it still fits: make approve BLK={blk} STAGE=sign\nno:                 make change BLK={blk} WHY="what has to change in {blk}"\n')
+            continue
         print(f'yes: make approve BLK={blk} STAGE={stage}{why}\nno:  make reject BLK={blk} STAGE={stage} WHY="what is wrong"\n')
     return PASS
 
@@ -144,8 +147,10 @@ def report(blk: str) -> int:
         out += ["## Missing", "", *(f"- {x}" for x in todo), ""]
     out += ["## Contract", "", f"Revision {locked.get('rev', 0)}, signed by {locked['signed_by']} on {locked['signed_at'][:10]}."
             if locked else "Not signed.", ""]
+    if beside := [f"{n} (revision {x['rev']})" for n, x in locked.get("neighbours", {}).items() if isinstance(x, dict) and x["rev"]]:
+        out += [f"Confirmed to fit the ports of: {', '.join(beside)}.", ""]
     if read := [x for sid, x in lock.readings(blk).items() if sid in locked.get("readings", lock.readings(blk) if locked else [])]:
-        out += ["Where the spec was unclear, and the reading that was signed:", *read, ""]
+        out += ["Where the spec was unclear, and the reading that was signed:", *(re.sub(r" \[\w+\]", "", x, count=1) for x in read), ""]
     if entries(blk, "changes.md"):
         out += ["Changes asked for along the way:", *entries(blk, "changes.md"), ""]
     out += ["## Requirements", "", *requirements(blk), "", "## Checks", ""]

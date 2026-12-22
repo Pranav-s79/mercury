@@ -141,6 +141,8 @@ def sign(blk: str) -> int:
         (SIGNED / blk / f"rev{number}").mkdir(parents=True, exist_ok=True)
         shutil.copyfile(block_dir(blk) / name, SIGNED / blk / f"rev{number}" / name)
     print(f"signed {blk} revision {number} as {person()} ({len(files)} files)")
+    if beside := [f"{n} revision {x['rev']}" for n, x in entry["neighbours"].items() if x["rev"]]:
+        print(f"this also says that it fits {', '.join(beside)}")
     for name, what in (("issues.md", "SPEC readings"), ("changes.md", "change requests")):
         path = ROOT / "docs" / "blocks" / blk / name
         text = path.read_text(encoding="utf-8") if path.is_file() else ""

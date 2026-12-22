@@ -33,7 +33,7 @@ P = block("minus", GOOD, [*IN, ("y", "out", 5)], ("adder", "flip")); (P / "rtl/s
 def every(): 
     with ThreadPoolExecutor(5) as ex:
         return dict(zip(("lint", "sim", "synth", "formal", "mutate"), ex.map(lambda a: run(*a), [("sim.py", "lint", "minus"), ("sim.py", "sim", "minus"), ("sim.py", "synth", "minus"), ("sim.py", "formal", "minus"), ("mutate.py", "minus")])))
-res = every(); assert all(res[k][0] == 0 for k in ("lint", "sim", "synth", "formal")), res
+res = every(); assert all(res[k][0] == 0 for k in ("lint", "sim", "synth", "formal")), {k: v for k, v in res.items() if v[0]}
 assert res["mutate"][0] in (0, 4) or "no mutants" in res["mutate"][1] or "mutation" in res["mutate"][1], res["mutate"]
 ok("a parent is linted, simulated, built and proved with its children inside, and a package both carry counts once")
 

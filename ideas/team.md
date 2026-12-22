@@ -43,6 +43,10 @@ Two AI sessions, two people played by the author, two small connected blocks, on
 So few bugs could be planted in blocks this small that those two lines say little about the tests. All agents were the same model.
 
 What went as planned: both worked at the same time without waiting for each other, the change reached ana between two jobs, and the signature showed only what was new.
+When `tick` was shared, bo was asked whether `dimmer` still fits. After a yes nothing was redone, and it cost no tokens.
+
+What no check could see: the change was asked for so that several lamps start together, but it restarts only `tick`, not the 16-step count inside `dimmer`. Both blocks do exactly what
+was signed. bo's session noticed it; whether the signed text is what the customer meant stays a question for a person.
 
 What did not, and was fixed on the way:
 
@@ -54,6 +58,7 @@ What did not, and was fixed on the way:
 | The session did not hear why a job came back | `make job` says what failed and what changed |
 | A problem with the signed contract, found by the RTL agent, stopped nobody | all work on the block waits for the owner |
 | Left-out stages looked blocked, and the sign-off page did not list the accepted readings | both shown |
+| `dimmer`'s sign-off page still said READY after `tick` changed | `make` and the GitHub check both say that the page is out of date |
 | From Windows, the first lines of an error got lost | the instructions say how to call it |
 
 ## Limits
