@@ -88,10 +88,10 @@ def start(who, blk, role):
     (base / f"slow-{who}").write_text(role); p = subprocess.Popen(cmd("orchestrate.py", "go", blk, "--upto", "rtl"), cwd=base / who, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
     until((base / f"ready-{who}").is_file); return p
 def finish(who, p): (base / f"on-{who}").touch(); return p.communicate(timeout=60)[0]
+o("kim", "sync"); t = o("kim", "change", "left", "--why", "make it blue"); assert "left belongs to ana, bo" in t and "They decide" in t
 p = start("ana", "left", "rtl"); o("lea", "sync"); (b / "docs/adr/notes.txt").write_text("n"); sh("git add -A docs/adr/notes.txt; git commit -qm note", b); o("bo", "share", "right", "--keep")
 assert "not while make go" in o("ana", "sync", code=2) and "not while make go" in o("ana", "share", "left", code=2); sh("git pull -q --no-rebase --no-edit", a); (a / "mine.txt").write_text("stray")
 t = o("lea", "change", "left", "--why", "or them, the customer says"); assert "ana is working on left" in t and "on its way" in t; assert "lea asks: or them" in o("bo", "next")
-o("kim", "sync"); t = o("kim", "change", "left", "--why", "make it blue"); assert "They decide" in t
 t = finish("ana", p); assert (a / "docs/adr/notes.txt").is_file() and not (a / "mine.txt").exists(), t
 ok("a git pull while an agent works survives the bounds check; a stray file does not")
 assert "lea, who owns it too, changed it" in t and "kim asks for a change: make it blue. Yes or no" in t and "CHG-1 recorded" in t and "sign needs a person" in t and "a | b" in (a / "designs/left/contract.json").read_text(), t
