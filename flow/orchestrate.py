@@ -756,6 +756,8 @@ def show(blks: list[str]) -> int:
             print(f"  {s:7} {status:8} {note}")
         if about.get(blk):
             print(f"  team: {about[blk]}")
+        if old := outdated(blk, view):
+            print(f"  careful: {old}")
         print(f"  next: {f'make go BLK={blk} would run {stage}' if stage else why}\n")
     if not blks:
         print("no blocks yet: make new BLK=<name> SPEC=<file>\n")
@@ -765,6 +767,14 @@ def show(blks: list[str]) -> int:
         print(line)
     print(("\n" if project else "") + MENU + (TEAM_MENU if team.remote() else ""))
     return code
+
+
+def outdated(blk: str, view: dict) -> str:
+    """A sign-off page is a snapshot. It must not go on saying READY after something changed."""
+    path = ROOT / "docs" / "signoff" / f"{blk}.md"
+    if path.is_file() and path.read_text(encoding="utf-8").startswith(f"# {blk}: READY") and any(s not in ("done", "skip") for s, _ in view.values()):
+        return f"docs/signoff/{blk}.md says READY, and that is no longer true. Once it is again: make report BLK={blk}"
+    return ""
 
 
 def recheck(blks: list[str]) -> int:
@@ -778,7 +788,7 @@ def recheck(blks: list[str]) -> int:
         names = [entry["signed_by"]] if entry else []
         names += [r["approved_by"] for r in state.values() if r.get("approved_by")]
         bad += [f"{blk}: decided by {n}, who is not an owner" for n in sorted({*names}) if cfg["owner"] and n not in cfg["owner"]]
-        bad += dispatch.Bank().problems_in(blk)
+        bad += dispatch.Bank().problems_in(blk) + [f"{blk}: {x}" for x in (outdated(blk, view),) if x]
         path = ROOT / "docs" / "blocks" / blk / "metrics.json"
         said = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
         for stage, gate in (("verify", "G1"), ("synth", "G2"), ("pd", "G3")):

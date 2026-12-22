@@ -107,18 +107,22 @@ def team(remote: str, lead: str) -> int:
     tool = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(\.git)?/?$", asked("remote", "get-url", "origin"))
     flow, commit = top / ".github" / "workflows" / "agentflow.yml", asked("rev-parse", "HEAD") or "main"
     before = flow.read_text(encoding="utf-8") if flow.is_file() else ""
-    put(flow, (HERE / "workflow.yml").read_text(encoding="utf-8").replace("{branch}", here)
-        .replace("{tool}", tool[1] if tool else "OWNER/REPOSITORY-OF-AGENTFLOW").replace("{commit}", commit).replace("{prefix}", prefix))
+    if not before:
+        put(flow, (HERE / "workflow.yml").read_text(encoding="utf-8").replace("{branch}", here)
+            .replace("{tool}", tool[1] if tool else "OWNER/REPOSITORY-OF-AGENTFLOW").replace("{commit}", commit).replace("{prefix}", prefix))
     moved = re.sub(r"(?m)^(\s*ref: )[0-9a-f]{40}\b", rf"\g<1>{commit}", before)
     if moved != before:
         flow.write_text(moved, encoding="utf-8", newline="\n")
         print(f"  this project now uses agentflow {commit[:7]}, the one you have; push it, and make tells the others")
     if (ROOT / "AGENTS.md").is_file() and (ROOT / "AGENTS.md").read_text(encoding="utf-8") != (HERE / "AGENTS.md").read_text(encoding="utf-8"):
         print(f"  AGENTS.md is not the one this version comes with; compare it with {HERE / 'AGENTS.md'}")
-    if not tool:
-        print("  fill in where agentflow itself lives in .github/workflows/agentflow.yml")
     if lead:
         put(top / ".github" / "CODEOWNERS", (HERE / "CODEOWNERS").read_text(encoding="utf-8").replace("{prefix}", prefix).replace("{lead}", lead))
+    if before and shared.sha(f"refs/remotes/{remote}/{here}"):
+        print("already shared. Commit and push what changed: git status")
+        return PASS
+    if not tool:
+        print("  fill in where agentflow itself lives in .github/workflows/agentflow.yml")
     print(f"""shared through {remote}. Then:
   1. commit it all and push: git add -A && git commit -m "Share this project" && git push -u {remote} {here}
   2. the others, once each: git clone, then in the copy: python3 <agentflow folder>/flow/init.py project .

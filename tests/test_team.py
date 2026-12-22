@@ -57,7 +57,7 @@ t = run("ana", "init.py", "team", "origin", "@lea"); assert "now uses agentflow"
 sh("git add -A; git commit -qm start; git push -q -u origin main", base / "ana")
 sh(f"git clone -q {hub} fresh", base); assert "once per copy" in sh("make", base / "fresh", code=2)
 for who in ("bo", "lea", "kim"): person(who)
-(base / "spec.md").write_text("xor two bits\n"); ok("one person shares the project, the others join with a clone and one command")
+(base / "spec.md").write_text("xor two bits\n"); assert "already shared" in (t := run("ana", "init.py", "team", "origin", "")) and "git clone" not in t; ok("one person shares the project, the others join with a clone and one command")
 
 for who, blk in (("ana", "left"), ("bo", "right")):
     run(who, "init.py", "new", blk, str(base / "spec.md")); (base / who / f"designs/{blk}/flow.toml").write_text(f'owner = {json.dumps(["ana", "bo", "lea", *(f"p{i}" for i in range(6))])}\nask = ["arch", "verify"]\nskip = ["pd", "docs"]\n')
@@ -135,7 +135,8 @@ if "arch needs" in o("ana", "go", "left"): o("ana", "approve", "left")
 t = o("ana", "go", "left"); o("ana", "approve", "left", "--why", "no formal for one gate"); o("ana", "go", "left"); assert "READY, without pd, docs" in run("ana", "report.py", "report", "left"); o("ana", "share", "left")
 sh(f"git clone -q {hub} github", base); make = f'make --no-print-directory -f "{tool}/Makefile" VENV={Path(sys.executable).parents[1]} recheck'
 t = sh(make, base / "github"); assert "everything on record as passed passes here too" in t and "right: verify is not claimed" in t and "G1 left" in t and not sh("git status --porcelain", base / "github"), t
-o("lea", "sync"); assert " verify  done" in o("lea", "next", "left") and "accepted by ana" in o("lea", "next", "left"); ok("everyone sees the same state, and a clean machine passes the same checks")
+o("lea", "sync"); assert " verify  done" in o("lea", "next", "left") and "accepted by ana" in o("lea", "next", "left"); L = base / "lea/designs/left/spec.md"; L.write_text(L.read_text() + "more\n"); assert "left.md says READY, and that is no longer true" in o("lea", "next", "left"); sh("git checkout -q designs", base / "lea"); assert "careful" not in o("lea", "next", "left")
+ok("everyone sees the same state, and a clean machine passes the same checks")
 f = base / "github/designs/left/rtl/left.sv"; good = f.read_text(); f.write_text(good.replace("^", "|")); st = base / "github/flow/state/left.json"; state = json.loads(st.read_text())
 sys.path.insert(0, str(tool / "flow")); new = subprocess.run([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(tool / 'flow')!r}); import orchestrate as o; print(o.inputs('left', 'rtl'), o.inputs('left', 'tests'), o.inputs('left', 'verify'), o.inputs('left', 'synth'))"], cwd=base / "github", env=env, capture_output=True, text=True).stdout.split()
 for s, h in zip(("rtl", "tests", "verify", "synth"), new): state[s]["inputs"] = h

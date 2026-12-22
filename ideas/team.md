@@ -33,7 +33,28 @@ One person per block at a time, different people on different blocks, everything
 ## What the trial changed
 Two AI sessions, two people played by the author, two small connected blocks, one change to the connection halfway.
 
-TRIAL
+| | `tick` (ana): a pulse every N clocks | `dimmer` (bo): a lamp driven by that pulse |
+| --- | --- | --- |
+| Requirements | 9, all checked | 9, all checked |
+| Size | 12 and 25 cells at two sizes, limit 60 | 42 cells, limit 80 |
+| Planted bugs caught | 7 of 7 | 5 of 5 |
+| Tokens | 460,794, of which 270,724 after the change | 251,253 |
+
+So few bugs could be planted in blocks this small that those two lines say little about the tests. All agents were the same model.
+
+What went as planned: both worked at the same time without waiting for each other, the change reached ana between two jobs, and the signature showed only what was new.
+
+What did not, and was fixed on the way:
+
+| Seen in the trial | Now |
+| --- | --- |
+| A colleague's change went into the spec before its owner agreed | it waits for a yes, unless a named owner of the block asks |
+| An agent marked its own reading of the spec as settled, so the signature page left it out | every reading that no signature covers is shown, whatever the agent wrote |
+| An output called like its module passes synthesis and breaks lint and simulation, found only by the RTL agent, after 122,911 tokens | the contract check finds it before anyone signs |
+| The session did not hear why a job came back | `make job` says what failed and what changed |
+| A problem with the signed contract, found by the RTL agent, stopped nobody | all work on the block waits for the owner |
+| Left-out stages looked blocked, and the sign-off page did not list the accepted readings | both shown |
+| From Windows, the first lines of an error got lost | the instructions say how to call it |
 
 ## Limits
 - The GitHub job has only been run by hand on a clean copy, never on GitHub itself.

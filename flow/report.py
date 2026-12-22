@@ -144,13 +144,15 @@ def report(blk: str) -> int:
         out += ["## Missing", "", *(f"- {x}" for x in todo), ""]
     out += ["## Contract", "", f"Revision {locked.get('rev', 0)}, signed by {locked['signed_by']} on {locked['signed_at'][:10]}."
             if locked else "Not signed.", ""]
-    if read := [x for sid, x in lock.readings(blk).items() if sid in locked.get("readings", [])]:
+    if read := [x for sid, x in lock.readings(blk).items() if sid in locked.get("readings", lock.readings(blk) if locked else [])]:
         out += ["Where the spec was unclear, and the reading that was signed:", *read, ""]
     if entries(blk, "changes.md"):
         out += ["Changes asked for along the way:", *entries(blk, "changes.md"), ""]
     out += ["## Requirements", "", *requirements(blk), "", "## Checks", ""]
     for stage, gate in GATE_OF.items():
         out += [f"- {x}" for x in (results(blk, gate) if stage not in left_out else [f"{gate}: left out in flow.toml"])]
+    if notes := [x for x in entries(blk, "issues.md") if x.startswith("- VERIF-")]:
+        out += ["", "Notes from the test writer:", *notes]
     said = [f"- {s}: {r['approved_by']}, {r.get('approved_at', 'date not kept')}" + (f". Accepted with checks skipped: {r['why']}" if r.get("result") == o.INCONCLUSIVE
             and r.get("why") else f". {r['why']}" if r.get("why") else "") for s, r in ((s, state.get(s, {})) for s in view) if r.get("approved_by") and view[s][0] == "done"]
     out += ["", "## Accepted by a person", "", *(said or ["- nothing yet"]), "", "## Design decisions", "",
