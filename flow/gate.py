@@ -34,15 +34,25 @@ def mutation(blk: str) -> int:
     return subprocess.run([sys.executable, str(TOOL / "flow" / "mutate.py"), blk], cwd=ROOT).returncode
 
 
+def pd_basis(blk: str) -> str:
+    """Fingerprint of what a layout is made from. A result made from anything else says nothing about the block as it is now."""
+    cfg, own = constraints(blk).get("pd", {}), [block_dir(blk) / "pd" / n for n in ("config.mk", "constraint.sdc")]
+    own = [f if f.is_file() else TOOL / "env" / "orfs" / f"{f.name}.tmpl" for f in own]
+    return f"{tree_hash([*all_rtl(blk), *own])}-{cfg.get('platform')}-{cfg.get('clock_period_ns')}"
+
+
 def pd_checks(blk: str) -> int:
     cfg = constraints(blk).get("pd", {})
     path = block_dir(blk) / "pd" / "metrics.json"
     if not path.is_file():
         print(f"skipped: no {path.relative_to(ROOT).as_posix()} (run make pd PD=2)")
         return SKIPPED
-    seeds = {s: e for s, e in json.loads(path.read_text()).items() if e.get("stage") == "pd2"}
+    runs, now = {s: e for s, e in json.loads(path.read_text()).items() if e.get("stage") == "pd2"}, pd_basis(blk)
+    seeds = {s: e for s, e in runs.items() if e.get("of") == now}
+    if old := sorted(runs.keys() - seeds.keys()):
+        print(f"not counted: seed {', '.join(old)} was laid out from other RTL, settings or limits than there are now")
     if not seeds:
-        print("skipped: pd/metrics.json has no PD-2 (full flow) seed runs")
+        print("skipped: pd/metrics.json has no PD-2 (full flow) seed runs of the block as it is now")
         return SKIPPED
     keys = cfg.get("metric_keys", {})
     margin = cfg["setup_margin_frac"] * cfg["clock_period_ns"]

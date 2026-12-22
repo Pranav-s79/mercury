@@ -1,11 +1,7 @@
-# ORFS design config for one block. Agents change knobs only in designs/<blk>/pd/config.mk.
-# Paths are inside the ORFS container: the bench is mounted read-only at /bench.
-export PLATFORM         = sky130hd
-export DESIGN_NAME      = __TOP__
-export DESIGN_NICKNAME  = __BLK__
-export VERILOG_FILES    = $(sort $(wildcard /bench/designs/__BLK__/rtl/*.sv) $(wildcard /bench/designs/__BLK__/rtl/*.v))
-export SDC_FILE         = /bench/designs/__BLK__/pd/constraint.sdc
-
-# Knobs
+# Layout knobs for one block. Module, RTL files, platform and clock are not set here: they come from the contract and
+# constraints.toml, and win over anything written in this file (env/run_orfs.sh).
 export CORE_UTILIZATION = 40
 export PLACE_DENSITY    = 0.60
+# A block of a few dozen cells can be too small for the power grid (error PDN-0185). Take CORE_UTILIZATION out then, and fix the size:
+#   export DIE_AREA  = 0 0 60 60
+#   export CORE_AREA = 5 5 55 55

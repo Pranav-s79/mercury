@@ -73,10 +73,11 @@ The hidden test list and planted bugs are in the full spec in `agentflow-hidden/
 
 `env/run_orfs.sh <blk> [seed] [1|2]` works as follows:
 - It runs ORFS `openroad/orfs:26Q4-828-gbf9f1d2b5`, pinned by digest `sha256:b63465c9…0989`.
-- On first use it creates `designs/<blk>/pd/config.mk` and `constraint.sdc` from `env/orfs/*.tmpl`. The SDC sets a 10 ns clock on clk, 20% I/O delays and a false path from the async rx.
-- It mounts the bench read-only except `designs/<blk>/pd/` and the run folder.
+- On first use it creates `designs/<blk>/pd/config.mk` from `env/orfs/config.mk.tmpl`. The clock comes from `designs/<blk>/pd/constraint.sdc` when a person wrote one, else from the template and `clock_period_ns`. t1-uart has its own, with a false path from the async rx: 10 ns on clk, 20% I/O delays.
+- It mounts the bench read-only, and the run folder.
+- Top module, RTL files, platform and clock file go on make's command line, so `config.mk` cannot change them.
 - It runs `make DESIGN_CONFIG=... WORK_HOME=/work GPL_RANDOM_SEED=<seed> <target> metadata-generate`, where the target is `place` (PD-1) or `finish` (PD-2). Plain `metadata` would force `finish`.
-- It merges `reports/.../metadata.json` into `pd/metrics.json` under the seed, with its stage.
+- It merges `reports/.../metadata.json` into `pd/metrics.json` under the seed, with its stage and a fingerprint of what it was made from. G3 counts only runs of the block as it is now.
 - It prints each `metric_keys` value.
 - It uses native `docker` when Docker Desktop's WSL integration is on, and otherwise `docker.exe` through interop with `wslpath -w` mounts.
 

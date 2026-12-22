@@ -58,4 +58,35 @@ if shutil.which("sby"):  # the reset value of q is never seen, because v masks i
         (d / name).mkdir(); (d / name / "t.v").write_text(src.replace(a, b) if a else src)
         same[name] = mutate.equivalent("x", [d / "gold/t.v"], [d / name / "t.v"], d / name)
     assert same == {"gold": True, "reset": True, "invert": False, "broken": False}, same
+
+# the layout script with a stand-in docker: signed facts win over config.mk, the agent may write all that the script writes, and only
+# results of the block as it is now count
+import json, subprocess  # noqa: E401
+import dispatch  # noqa: E402
+proj, tool = d / "proj", Path(__file__).resolve().parents[1]
+put = lambda name, text: ((proj / name).parent.mkdir(parents=True, exist_ok=True), (proj / name).write_text(text))  # noqa: E731
+put("agentflow.toml", ""); put("runs/.gitkeep", ""); put(".gitignore", "runs/*\n")
+put("designs/top/constraints.toml", '[design]\ntop = "top"\nchildren = ["kid"]\n[pd]\nplatform = "p1"\nclock_period_ns = 4.0\nsetup_margin_frac = 0.05\nmax_area_um2 = 9\nmetric_keys = { setup_ws = "ws", hold_ws = "ws", drc_errors = "zero", lvs_errors = "zero", area_um2 = "area" }\n')
+put("designs/top/contract.json", '{"top": "top_core", "ports": [{"name": "clk"}]}'); put("designs/top/rtl/top.sv", "module top_core(input clk); endmodule\n")
+put("designs/kid/constraints.toml", '[design]\ntop = "kid"\n'); put("designs/kid/rtl/z.sv", "package z; endpackage\n")
+(fake / "docker").write_text('#!/bin/sh\n[ "$1" = info ] && exit 0\nfor a; do case $a in *:/work) w=${a%:/work} ;; esac; done\nprintf "%s\\n" "$@" > "$w/args"\n'
+                             'echo \'{"ws": 1.0, "zero": 0, "area": 5}\' > "$w/metadata.json"\n'); (fake / "docker").chmod(0o755)
+env = {k: v for k, v in os.environ.items() if not k.startswith("AGENTFLOW_")} | {"PATH": f"{fake}:{old_path}", "VENV": sys.prefix}
+def layout(seed: int) -> str:
+    run = proj / "runs" / f"r{seed}"; run.mkdir(exist_ok=True)
+    done = subprocess.run(["bash", str(tool / "env/run_orfs.sh"), "top", str(seed), "2"], cwd=proj, env=env | {"AGENTFLOW_RUN_DIR": str(run)}, capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    return (run / f"orfs-s{seed}/args").read_text()
+g3 = lambda: subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import gate; sys.exit(gate.pd_checks('top'))", str(tool / "flow")],  # noqa: E731
+                            cwd=proj, env=env, capture_output=True, text=True)
+subprocess.run(["git", "init", "-q"], cwd=proj, check=True); subprocess.run(["git", "add", "-A"], cwd=proj, check=True)
+args = [layout(n) for n in (1, 2, 3)][0].splitlines()
+assert "VERILOG_FILES=/bench/designs/kid/rtl/z.sv /bench/designs/top/rtl/top.sv" in args and {"DESIGN_NAME=top_core", "PLATFORM=p1", "SDC_FILE=/work/constraint.sdc"} <= {*args}, args
+assert "set clk_period 4.0" in (proj / "runs/r1/orfs-s1/constraint.sdc").read_text()
+new = subprocess.run(["git", "ls-files", "-o", "--exclude-standard"], cwd=proj, capture_output=True, text=True).stdout.split()
+assert new and all(dispatch.allowed(f, dispatch.read_role("pd", "top")[0]["writes"]) for f in new), new       # or the border check undoes the results
+assert g3().returncode == PASS, g3().stdout
+put("designs/kid/rtl/z.sv", "package z; localparam A = 1; endpackage\n"); layout(2)                              # new RTL inside, one seed done again
+out = g3(); assert out.returncode == 3 and "seed 1, 3 was laid out from other" in out.stdout and "1 PD-2 seeds" in out.stdout, out.stdout
+put("designs/top/pd/constraint.sdc", "own clock\n"); layout(1); assert (proj / "runs/r1/orfs-s1/constraint.sdc").read_text() == "own clock\n"
 print("runner tests ok")

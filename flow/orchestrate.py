@@ -60,7 +60,7 @@ STAGES = {
     "tests": (["rtl"], "verif", ["BEHAVIOUR", "ref/*.py"], ["tb/test_*.py"]),
     "verify": (["rtl", "tests"], "G1", [*LOCKED, "rtl/*", "tb/*.py", "sva/*"], []),
     "synth": (["verify"], "G2", [*LOCKED, "rtl/*"], []),
-    "pd": (["synth"], "pd", [*LOCKED, "rtl/*", "pd/config.mk"], ["pd/metrics.json"]),
+    "pd": (["synth"], "pd", [*LOCKED, "rtl/*", "pd/config.mk", "pd/constraint.sdc"], ["pd/metrics.json"]),
     "docs": (["pd"], "docs", [*LOCKED, "rtl/*", "pd/metrics.json"], []),
 }
 DEFAULTS = {"owner": [], "stop_after": None, "ask": ["arch", "verify", "pd"], "skip": [], "verif": "after_rtl",
