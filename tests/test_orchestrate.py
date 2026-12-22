@@ -226,7 +226,7 @@ def _(): to("rtl", design='children = ["spi"]\n'); block("spi", design='children
 def _():
     ports = lambda blk, *names: (D / blk / "contract.json").write_text(json.dumps({"ports": [{"name": n, "dir": "in", "width": 1} for n in names]}))
     block(design='neighbours = ["spi"]\n'); block("spi"); W["spec"] = lambda b: ports(b.name, "a") * 0
-    go(); sign(); go("spi"); sign("spi"); assert lock.load()["uart"]["neighbours"] == {"spi": 0} and st("sign") == "done"
+    go(); sign(); go("spi"); sign("spi"); assert lock.load()["uart"]["neighbours"] == {"spi": {"rev": 0, "ports": None}} and st("sign") == "done"
     ports("spi", "a", "b"); sign("spi"); assert st("sign") == "wait" and "spi changed its ports" in o.sign_note("uart") and '"b"' in lock.changes("spi", 1, ("contract.json",), 2)
     rev = lock.rev("uart"); o.approve("uart", "sign"); assert st("sign") == "done" and lock.rev("uart") == rev
 shutil.rmtree(T, ignore_errors=True); print("orchestrator tests ok")

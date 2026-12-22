@@ -35,6 +35,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 from pathlib import Path
@@ -481,6 +482,7 @@ def shared_later(blk: str) -> str:
 
 
 def share(blk: str, message: str, keep: bool) -> int:
+    is_owner(blk, settings(blk))
     done = [s for s, (status, _) in survey(blk, settings(blk), load(blk)).items() if status == "done"]
     return team.share(blk, f"{blk}: {' '.join(message.split()) or (f'work up to {done[-1]}' if done else 'first draft')}", keep)
 
@@ -607,7 +609,7 @@ def change(blk: str, spec: str, why: str, ask: str = "") -> int:
     path, why = block_dir(blk) / "spec.md", " ".join(why.split())
     old = path.read_text(encoding="utf-8")
     new = read_spec(spec) if spec else old
-    if ask and (spec or why):
+    if ask and why:
         raise FlowError("ASK= takes the change as it was asked for. To ask for something else: make change without ASK")
     if not spec and not why and not ask:
         raise FlowError(f'give the new spec, the change in words, or both: make change BLK={blk} SPEC=new.md WHY="..."')
@@ -616,11 +618,15 @@ def change(blk: str, spec: str, why: str, ask: str = "") -> int:
     now, owners = team.elsewhere(blk) if team.remote() else None, settings(blk)["owner"]
     if ask and now:
         raise FlowError(team.told(blk, now))
-    item = wanted(blk, ask) if ask else {"text": new if spec else None, "why": why, "by": person()}
+    item = wanted(blk, ask) if ask else {"text": new if spec else None, "base": old, "why": why, "by": person()}
+    if ask and spec:  # theirs did not go together with the spec here, so the person combined the two
+        item |= {"text": new, "base": old}
+    if item["text"] is not None and not now:
+        combined(blk, item)  # says so before anything is stopped, when it does not fit
     if now or team.remote() and owners and person() not in owners:
         if person() == "unknown":
             raise FlowError('this is recorded under your name; set it first: git config --global user.name "..."')
-        team.ask(blk, why, new if spec else None)
+        team.ask(blk, why, new if spec else None, old)
         print((f"{now['by']} is working on {blk}" if now else f"{blk} belongs to {', '.join(owners)}") + ", so the change is on its way to them. "
               + ("You own the block too, so their make go takes it in after the current job" if person() in owners else
                  "They decide whether it goes in; make shows you when they say no"))
@@ -634,16 +640,20 @@ def change(blk: str, spec: str, why: str, ask: str = "") -> int:
     check_owner(blk)
     if person() == "unknown":
         raise FlowError('this is recorded under your name; set it first: git config --global user.name "..."')
-    record_change(blk, item["text"], item["why"], item["by"], f"request {ask}, accepted by {person()}" if ask else "")
+    record_change(blk, item, f"request {ask}, accepted by {person()}" if ask else "")
     return PASS
 
 
 def take_in(blk: str, heard: set[str]) -> None:
     """Changes others asked for while this folder had the block. A named owner's goes in; anybody else's waits for a yes."""
     for ask in team.asks(blk):
-        if ask["by"] in settings(blk)["owner"]:
+        try:
+            fits = ask["text"] is None or bool(combined(blk, ask))
+        except Clash:
+            fits = False
+        if ask["by"] in settings(blk)["owner"] and fits:
             say(f"{blk}: {ask['by']}, who owns it too, changed it on {ask['at']}: {ask['why'] or 'a new spec'}")
-            record_change(blk, ask["text"], ask["why"], ask["by"], f"request {ask['id']}")
+            record_change(blk, ask, f"request {ask['id']}")
         elif ask["id"] not in heard:
             say(f"{blk}: {ask['by']} asks for a change: {ask['why'] or 'a new spec'}. Yes or no: make review BLK={blk}")
         heard.add(ask["id"])
@@ -658,9 +668,32 @@ def log_change(blk: str, status: str, by: str, text: str) -> str:
     return cid
 
 
-def record_change(blk: str, new: str | None, why: str, by: str, source: str = "") -> None:
-    path = block_dir(blk) / "spec.md"
-    old = path.read_text(encoding="utf-8")
+class Clash(FlowError):
+    """Two people changed the same lines of a spec, which only a person can sort out."""
+
+
+def combined(blk: str, item: dict) -> str:
+    """The spec with this change in it. A new spec was written on top of an older one (`base`): what others wrote since then stays."""
+    now = (block_dir(blk) / "spec.md").read_text(encoding="utf-8")
+    if now in (item["base"], item["text"]):
+        return item["text"]
+    with tempfile.TemporaryDirectory() as folder:
+        for name, text in (("now", now), ("base", item["base"]), ("new", item["text"])):
+            (Path(folder) / name).write_text(text, encoding="utf-8", newline="\n")
+        done = subprocess.run(["git", "merge-file", "-p", "now", "base", "new"], cwd=folder, capture_output=True)
+    if done.returncode == 0:
+        return done.stdout.decode()
+    asked = RUNS / f"spec-{blk}-asked.md"
+    asked.write_text(item["text"], encoding="utf-8", newline="\n")
+    raise Clash(f"this new spec and designs/{blk}/spec.md as it is now changed the same lines, so nothing was changed.\n  Put the two together in one file "
+                f"(the new one is in {asked.relative_to(ROOT).as_posix()}), then: make change BLK={blk} SPEC=<that file>" + (f" ASK={item['id']}" if "id" in item else ""))
+
+
+def record_change(blk: str, item: dict, source: str = "") -> None:
+    path, why, by = block_dir(blk) / "spec.md", item["why"], item["by"]
+    old, new = path.read_text(encoding="utf-8"), combined(blk, item) if item["text"] is not None else None
+    if new is not None:
+        (RUNS / f"spec-{blk}-before.md").write_text(old, encoding="utf-8", newline="\n")  # nothing somebody typed is ever just gone
     cid = log_change(blk, "open", by, (why or "new spec") + " (with a new spec)" * bool(new is not None and why) + f" ({source})" * bool(source))
     if new is not None:
         lost = sorted(set(re.findall(r"^- (CHG-\d+)", old, re.M)) - set(re.findall(r"\bCHG-\d+\b", new)))
@@ -739,19 +772,22 @@ def recheck(blks: list[str]) -> int:
     for blk in blks:
         cfg, state = settings(blk), load(blk)
         view, entry = survey(blk, cfg, state), lock.load().get(blk, {})
+        if view["pd"][0] in ("done", "wait"):
+            print(f"{blk}: the layout is not made again here, which takes hours; only its numbers are checked")
         names = [entry["signed_by"]] if entry else []
         names += [r["approved_by"] for r in state.values() if r.get("approved_by")]
         bad += [f"{blk}: decided by {n}, who is not an owner" for n in sorted({*names}) if cfg["owner"] and n not in cfg["owner"]]
         bad += dispatch.Bank().problems_in(blk)
         path = ROOT / "docs" / "blocks" / blk / "metrics.json"
         said = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-        for stage, gate in (("verify", "G1"), ("synth", "G2")):
+        for stage, gate in (("verify", "G1"), ("synth", "G2"), ("pd", "G3")):
             if view[stage][0] not in ("done", "wait"):
                 print(f"{blk}: {stage} is not claimed to have passed ({view[stage][0]})")
                 continue
             code, checks = run_gate(gate, blk, keep=False)
             worse = [c for c, result in said.get(gate, {}).get("checks", {}).items() if result == "pass" and checks.get(c) != PASS]
-            if code in (FAIL, ERROR, SKIPPED) or worse:
+            if code in (FAIL, ERROR, SKIPPED) or worse or code != PASS == state.get(stage, {}).get("result"):
+                worse = worse or [c for c, result in checks.items() if result != PASS]
                 bad.append(f"{blk}: {stage} is on record as passed, and now {', '.join(worse) or gate} does not")
     print("\n".join(f"WRONG {x}" for x in bad) or "everything on record as passed passes here too")
     return FAIL if bad else PASS

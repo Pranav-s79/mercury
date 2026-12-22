@@ -72,6 +72,11 @@ def review(blk: str) -> int:
     cfg, state = o.settings(blk), o.load(blk)
     view = o.survey(blk, cfg, state)
     waits = [s for s in view if view[s][0] in ("wait", "stuck")]
+    if team.remote():
+        try:
+            team.fetch()
+        except team.Unreachable as exc:
+            print(f"note: {exc}; a newer request may be missing below\n")
     wishes = team.asks(blk) if team.remote() else []
     for a in wishes:
         print(f"=== {blk}: {a['by']} asks for a change, {a['at']}\n\n{a['why'] or 'a new spec'}\n")
@@ -100,9 +105,12 @@ def review(blk: str) -> int:
                 print(f"Module {sim.top_of(blk)}, ports:\n" + "\n".join(f"  {p['dir']:5} {p['name']} [{p['width']}]" for p in c.get("ports", [])))
                 print("\nRequirements:\n" + "\n".join(f"  {r['id']}  {r['text']}" for r in c.get("rules", [])))
                 print("\n" + limits(blk) + f"\n\nAll of it, with timing and reset: designs/{blk}/contract.json\n")
-            for name, since in (lock.moved(blk) if o.unchanged(blk) else {}).items():
-                print(f"{name}, which this block connects to, went from revision {since} to {lock.rev(name)}. Yes means this block still fits; if not, "
-                      f"say what has to change: make change BLK={blk} WHY=\"...\"\n{lock.changes(name, since, ('contract.json',), lock.rev(name))}\n")
+            for name, (since, then, now) in (lock.moved(blk) if o.unchanged(blk) else {}).items():
+                sides = [[f"{p['dir']:5} {p['name']} [{p['width']}]" for p in side] for side in (then, now)]
+                rest = lock.changes(name, since, ("contract.json",), lock.rev(name), frozenset({"ports"}))
+                print(f"{name}, which this block connects to, has other ports since revision {lock.rev(name)}:\n"
+                      + "\n".join(f"  {x}" for x in difflib.ndiff(*sides) if x[0] in "+-") + (f"\n\nWhat else changed in its contract:\n{rest}" if rest else "")
+                      + f"\n\nDoes {blk} still fit? If something in {blk} has to change: make change BLK={blk} WHY=\"...\"\n")
             unclear = entries(blk, "issues.md", "open")
             unclear = [x for x in unclear if x.startswith("- SPEC-")]
             if unclear:

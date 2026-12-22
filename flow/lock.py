@@ -72,14 +72,19 @@ def ports(blk: str, number: int):
     return json.loads(path.read_text(encoding="utf-8")).get("ports") if path.is_file() else None
 
 
-def moved(blk: str) -> dict[str, int]:
-    """{neighbour: revision this block was signed against} for each one whose ports are different now."""
-    seen = load().get(blk, {}).get("neighbours", {})  # 0: the neighbour had nothing signed yet, so its first revision is news to nobody
-    pairs = {n: (ports(n, max(r, 1)), ports(n, rev(n))) for n, r in seen.items()}
-    return {n: max(seen[n], 1) for n, (then, now) in pairs.items() if None not in (then, now) and then != now}
+def moved(blk: str) -> dict[str, tuple[int, list, list]]:
+    """{neighbour: (revision this block was signed against, its ports then, its ports now)} for each one whose ports are different now.
+    The ports are kept in this block's own signature: after a takeover the same revision number can mean something else."""
+    out = {}
+    for n, seen in load().get(blk, {}).get("neighbours", {}).items():
+        seen = seen if isinstance(seen, dict) else {"rev": seen}  # a signature from before December 22
+        then, now = seen.get("ports") or ports(n, max(seen["rev"], 1)), ports(n, rev(n))  # nothing signed yet: its first revision is news to nobody
+        if None not in (then, now) and then != now:
+            out[n] = (max(seen["rev"], 1), then, now)
+    return out
 
 
-def changes(blk: str, since: int, names: tuple[str, ...], until: int | None = None) -> str:
+def changes(blk: str, since: int, names: tuple[str, ...], until: int | None = None, leave_out: frozenset = frozenset()) -> str:
     """Diff of signed files between two revisions, or up to the files as they are now."""
     out = ""
     for name in names:
@@ -89,7 +94,7 @@ def changes(blk: str, since: int, names: tuple[str, ...], until: int | None = No
             text = path.read_text(encoding="utf-8") if path.is_file() else ""
             if name.endswith(".json"):
                 try:  # one value per line; a moved line number would make every rule look changed
-                    text = json.dumps(without(json.loads(text), BOOKKEEPING), indent=1)
+                    text = json.dumps(without(json.loads(text), BOOKKEEPING | leave_out), indent=1)
                 except ValueError:
                     pass
             sides.append(text.splitlines())
@@ -112,7 +117,7 @@ def sign(blk: str) -> int:
         "signed_by": person(),
         "signed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "files": hashes,
-        "neighbours": {n: rev(n) for n in constraints(blk).get("design", {}).get("neighbours", [])},
+        "neighbours": {n: {"rev": rev(n), "ports": ports(n, rev(n))} for n in constraints(blk).get("design", {}).get("neighbours", [])},
     }
     LOCK.mkdir(parents=True, exist_ok=True)
     (LOCK / f"{blk}.json").write_text(json.dumps(entry, indent=1, sort_keys=True) + "\n", encoding="utf-8")

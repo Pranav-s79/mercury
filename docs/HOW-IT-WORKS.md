@@ -217,7 +217,7 @@ An agent starts empty each time, which keeps it cheap and keeps old mistakes out
 the children's contracts. Every check then uses the children's real RTL, so two swapped wires are caught. When a child changes, the parent is checked again.
 
 **Blocks next to each other.** List them as `neighbours`. When a neighbour signs a contract with other ports, your block asks you: does it still fit? `make review` shows the difference. You approve, or
-say what has to change. Until then your block does not count as signed.
+say what has to change. Until then your block does not count as signed. Your signature keeps a copy of the ports you agreed to, so this cannot be missed.
 
 ## 12. Several people at once
 
@@ -256,12 +256,17 @@ second, GitHub accepts one and refuses the other. If your block was taken over, 
 
 If the block changes hands in between, the new holder gets the request.
 
-**Nobody starts from an old version.** Taking a block checks that you have the newest shared work on it, even if it sits on another branch or in a pull request.
+A new spec document goes on top of what others wrote in the spec meanwhile. If both changed the same lines, nothing is changed and you are asked to put the two together
+(`make change SPEC=<combined file> ASK=<id>`). The spec as it was before is kept in `runs/spec-<blk>-before.md`.
 
-**Nothing is shared by accident.** `make share` commits only the files of that block and names the ones it left out. Commits you already made yourself go along, as with any push.
+**Nobody starts from an old version without knowing it.** Before you work on a block, the tool checks that you have the newest shared work on it, even if it sits on another branch or in a
+pull request. If not, it stops and says where that work is. With `WHY=` you can go on without it.
+
+**Nothing is shared by accident.** `make share` commits only the files of that block and names the ones it left out. Commits you made yourself go along, as with any push, unless they
+change a block that somebody else has by now: then nothing is pushed and you see which files.
 
 **"It passed on my machine"** is checked again. `make team` adds a GitHub job that runs `make recheck` on every pull request: it takes everything on record as passed and runs those checks on GitHub's own machine.
-It also refuses a decision by someone who is not an owner of the block.
+A check that was skipped does not count as passed. The layout is not made again, only its numbers are checked. It also refuses a decision by someone who is not an owner of the block.
 
 **The lead stays in control** through three things that build on each other:
 1. `owner = ["ana", "bo"]` in a block's `flow.toml`: only they can run it or decide. This goes by git name, so it prevents accidents, not cheating.
@@ -365,7 +370,7 @@ Any program that takes a prompt can be a worker, a local model included.
 | An agent goes looking for hidden files | told not to, and the project's settings refuse it | it is moved away, not locked away. An agent set on cheating could find it |
 | A false "passed" in a shared project | GitHub runs the checks again | needs a protected main branch |
 | Someone decides under another name | with code owners on, GitHub asks the real account | without it, names are taken from git and can be faked |
-| A shared project runs something on your machine | workers come only from your own settings | the RTL and tests are code: running a stranger's project runs their tests |
+| A shared project runs something on your machine | workers come only from your own settings, and what others write in reservations and requests is checked before use | the project's Makefile, RTL and tests are code: working in a stranger's project runs them |
 
 ## 16. What it cannot do
 

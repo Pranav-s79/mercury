@@ -46,6 +46,9 @@ def project(root: Path) -> int:
         put(theirs, link)
     # Where the tool is differs per person, so this one stays out of git.
     (root / ".agentflow.mk").write_text(f"AGENTFLOW := {os.path.relpath(TOOL, root)}\n", encoding="utf-8")
+    ends = root / ".gitattributes"  # git on Windows would rewrite every line ending, and git in WSL then sees every file as changed
+    if not re.search(r"(?m)^\*\s.*\beol=", old := ends.read_text(encoding="utf-8") if ends.is_file() else ""):
+        ends.write_text(f"* text=auto eol=lf\n{old}", encoding="utf-8", newline="\n")
     ignore = root / ".gitignore"
     have = ignore.read_text(encoding="utf-8").splitlines() if ignore.is_file() else []
     want = [x for x in (HERE / "gitignore").read_text(encoding="utf-8").splitlines() if x and x not in have]

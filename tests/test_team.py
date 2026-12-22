@@ -116,7 +116,7 @@ sh("git add -A; git commit -qm mine", a); t = o("ana", "take", "left", code=2); 
 sh("git reset -q --hard origin/main", a); ok("taking a block over: the first holder is told, cannot push over it, keeps their files, and a clash is named, not half merged")
 
 sh("git switch -q -c work", b); o("bo", "take", "left"); (b / "designs/left/spec.md").write_text("on a branch\n"); o("bo", "share", "left")
-t = o("lea", "take", "left", code=2); assert "newest work on left is on branch work" in t and "newer work was shared on work" in o("lea", "next")
+t = o("lea", "take", "left", code=2); assert "newest work on left, shared by bo, is on branch work" in t and "newer work was shared on work" in o("lea", "next")
 sh("git fetch -q; git merge -q --squash origin/work; git commit -qm squashed; git push -q", base / "lea"); o("lea", "take", "left"); o("lea", "share", "left")
 sh("git switch -q main", b); o("bo", "sync"); ok("work on a branch with a pull request: nobody starts from an older version, also after a squash")
 
@@ -140,6 +140,8 @@ f = base / "github/designs/left/rtl/left.sv"; good = f.read_text(); f.write_text
 sys.path.insert(0, str(tool / "flow")); new = subprocess.run([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(tool / 'flow')!r}); import orchestrate as o; print(o.inputs('left', 'rtl'), o.inputs('left', 'tests'), o.inputs('left', 'verify'), o.inputs('left', 'synth'))"], cwd=base / "github", env=env, capture_output=True, text=True).stdout.split()
 for s, h in zip(("rtl", "tests", "verify", "synth"), new): state[s]["inputs"] = h
 st.write_text(json.dumps(state)); t = sh(make, base / "github", code=2); assert "WRONG left: verify is on record as passed, and now sim" in t, t
-f.write_text(good); sh("git checkout -q .", base / "github"); (base / "github/designs/left/flow.toml").write_text('owner = ["lea"]\nask = ["arch", "verify"]\nskip = ["pd", "docs"]\n'); assert "decided by ana, who is not an owner" in sh(make, base / "github", code=2)
+f.write_text(good); sh("git checkout -q .", base / "github"); state = json.loads(st.read_text()); state["verify"]["result"] = 0; st.write_text(json.dumps(state)); (base / "github/docs/blocks/left/metrics.json").write_text("{}")
+t = sh(make, base / "github", code=2); assert "WRONG left: verify is on record as passed, and now formal" in t, t  # skipped is not passed
+sh("git checkout -q .", base / "github"); (base / "github/designs/left/flow.toml").write_text('owner = ["lea"]\nask = ["arch", "verify"]\nskip = ["pd", "docs"]\n'); assert "decided by ana, who is not an owner" in sh(make, base / "github", code=2)
 ok("a pass that was only written down is found out, and so is a decision by someone who may not make it")
 shutil.rmtree(base, ignore_errors=True); print("team tests ok")
