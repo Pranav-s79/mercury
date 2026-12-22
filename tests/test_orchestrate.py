@@ -62,13 +62,14 @@ def _(): block(); assert go() == (0, "spec") and st("sign") == "wait" and go() =
 def _():
     block(flow='owner = ["ben"]'); refused(o.approve, "uart", "sign", has="belongs to ben"); (D / "uart/flow.toml").write_text(""); refused(o.approve, "uart", "sign", has="nothing to sign yet")
     go(); f = T / "docs/blocks/uart/issues.md"; f.parent.mkdir(parents=True, exist_ok=True); f.write_text("- SPEC-1 [open] (2026-01-01): a\n- RTL-1 [open] (2026-01-01): b\n")
-    assert "1 open SPEC" in o.choose("uart", o.settings("uart"), o.load("uart"))[1]; o.approve("uart", "sign")
+    assert "accept 1 reading of" in o.choose("uart", o.settings("uart"), o.load("uart"))[1]; o.approve("uart", "sign")
     assert f.read_text().count("[open]") == 1 and "SPEC-1 [fixed]" in f.read_text() and st("sign") == "done" and lock.load()["uart"]["signed_by"] == "ana"
 @test("an agent finds the signed contract wrong: work waits for the owner, and a yes goes on without a new revision")
 def _():
     to("rtl"); f = T / "docs/blocks/uart/issues.md"; W["rtl"] = [lambda b: (f.parent.mkdir(parents=True, exist_ok=True), f.write_text("- SPEC-9 [open] (2026-01-01): port a clashes; rename it\n"), 1)[2]]
-    assert go() == (0, "rtl") and st("sign") == "wait" and "1 open question about" in o.choose("uart", o.settings("uart"), o.load("uart"))[1] and st("rtl") == "blocked"
-    o.approve("uart", "sign"); assert lock.rev("uart") == 1 and st("arch") == "done" and go() == (0, "rtl verif G1")
+    assert go() == (0, "rtl") and st("sign") == "wait" and "1 question from agents about" in o.choose("uart", o.settings("uart"), o.load("uart"))[1] and st("rtl") == "blocked"
+    f.write_text(f.read_text().replace("[open]", "[fixed]")); assert st("sign") == "wait"  # an agent cannot settle it by writing that it is settled
+    o.approve("uart", "sign"); assert st("sign") == "done" and lock.load()["uart"]["readings"] == ["SPEC-9"]; assert lock.rev("uart") == 1 and st("arch") == "done" and go() == (0, "rtl verif G1")
 @test("after signing: architecture only, then waits; rtl is not started")
 def _(): block(); go(); sign(); assert go() == (0, "arch") and st("arch") == "wait" and st("rtl") == "blocked"
 @test("after approval: rtl, then tests, then the gate, then waits")
@@ -196,6 +197,10 @@ def _(): to("rtl"); (D / "uart/rtl/mine.sv").write_text("m"); assert go() == (0,
 def _():
     to("arch"); o.reject("uart", "arch", "too\nbig"); o.reject("uart", "spec", "again"); t = (T / "docs/blocks/uart/issues.md").read_text()
     assert "SPEC-1 [open]" in t and "ana rejected arch: too big" in t and "SPEC-2" in t
+@test("a rejection does not ask for a new signature, and is closed when the new version is accepted")
+def _():
+    to("arch"); o.reject("uart", "arch", "too big"); assert st("sign") == "done" and go() == (0, "arch") and st("arch") == "wait"
+    o.approve("uart", "arch"); assert "SPEC-1 [fixed]" in (T / "docs/blocks/uart/issues.md").read_text() and go() == (0, "rtl verif G1")
 @test("reject verify redoes the tests, not just the gate")
 def _(): to("rtl"); go(); o.reject("uart", "verify", "no reset test"); assert go() == (0, "verif G1"); refused(o.reject, "uart", "pd", "x"); refused(o.reject, "uart", "verify", " ")
 @test("budget: stops before the next model call, gates still run, silent workers count")

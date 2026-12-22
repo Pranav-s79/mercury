@@ -1,5 +1,5 @@
 [design]
-top = "{top}"
+top = "{top}"          # the module's name; the contract can choose another when a port is called the same
 neighbours = []      # blocks this one connects to
 
 [sim]

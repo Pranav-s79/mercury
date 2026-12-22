@@ -97,7 +97,8 @@ may only approve something after you said yes. You can also type every command y
 | Finish | `make report BLK=fifo` | the sign-off page: READY, or what is still missing |
 
 **The signature is the most important minute of the whole run.** Both agents work from the contract, so a mistake in it gets built and tested faithfully. The
-review shows every port, every requirement, every limit (with a mark on those nobody has changed from the starter value) and every unclear line with the reading chosen.
+review shows every port, every requirement, every limit (with a mark on those nobody has changed from the starter value) and every unclear line with the reading chosen. An agent cannot
+settle such a line itself: whatever it writes, you see it until you have signed it.
 
 ## 5. How one job runs
 
@@ -292,7 +293,7 @@ A check that was skipped does not count as passed. The layout is not made again,
 | `designs/<blk>/pd/` | layout settings and results | PD agent |
 | `docs/blocks/<blk>/decisions.md`, `issues.md` | numbered notes | agents and `make reject` |
 | `docs/blocks/<blk>/changes.md`, `metrics.json` | change requests, and the numbers of each gate | scripts only |
-| `docs/adr/` | one page per architecture choice | architecture agent |
+| `docs/adr/` | one page per architecture choice, `0001-<blk>-...`. Two people can both get number 1; the block's name tells them apart | architecture agent |
 | `docs/signoff/<blk>.md` | the sign-off page | `make report` |
 | `flow/state/<blk>.json` | where the block stands | scripts only |
 | `flow/lock/<blk>.json`, `flow/signed/<blk>/` | the signature, and a copy of each signed revision | `make approve` at the signature |

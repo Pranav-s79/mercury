@@ -12,7 +12,8 @@ Break {blk}. Write tests from the contract and ref model. The RTL is kept from y
 - cocotb tests in designs/{blk}/tb/test_*.py (not tb/public/). Read parameters from the environment (e.g. CLKS_PER_BIT).
 - SVA in designs/{blk}/sva/ with a .sby file; every assert has a matching cover.
   The .sby gets the RTL with `rtl ../rtl` under [files] and reads rtl/*.sv, written just so: packages and child blocks are put in order for you. Engines installed here: `smtbmc --unroll z3` (without --unroll it can hang) and
-  `abc pdr`. Put a `timeout` in [options].
+  `abc pdr`, which needs `aigsmt z3` in [options] or a counterexample ends as an error (cover does not know that option). Put a `timeout` in [options].
+  Formal runs your .sby as it is, once: when the block is tested at several parameter values, give each its own task with `chparam -set`.
 - Every rule of the contract needs a test. Name the rules a test really checks in its docstring ("R4, R7: ..."), and an assertion's
   in a comment on its line. make trace BLK={blk} lists what is missing.
 - Push make mutate BLK={blk} to a kill rate of 95% or more. Mutants proved identical to the original are

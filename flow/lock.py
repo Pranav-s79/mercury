@@ -24,6 +24,7 @@ from common import BUSY, ERROR, FAIL, PASS, ROOT, FlowError, agent_env, block_di
 LOCK = ROOT / "flow" / "lock"
 SIGNED = ROOT / "flow" / "signed"
 COPIED = ("spec.md", "constraints.toml", "contract.json")
+REJECTED = r"\): .+ rejected (\w+): "  # what make reject writes in issues.md: a person's reason, not an agent's question
 # Parts of a contract that do not say what the block does. Limits and test settings are judged by the gates.
 BOOKKEEPING = {"status", "spec_line"}
 NOT_BEHAVIOUR = BOOKKEEPING | {"ppa", "tested_params", "verification", "spec", "reference_model"}
@@ -45,6 +46,20 @@ def load() -> dict:
         except ValueError as exc:
             raise FlowError(f"flow/lock/{path.name} is not valid JSON ({exc}); resolve the merge, or sign again") from exc
     return data
+
+
+def readings(blk: str) -> dict[str, str]:
+    """{SPEC id: entry} for everything agents found unclear in the spec or wrong in the contract, whatever they marked it as."""
+    path = ROOT / "docs" / "blocks" / blk / "issues.md"
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    return {m[1]: m[0] for m in re.finditer(r"(?m)^- (SPEC-\d+) .*", text) if not re.search(REJECTED, m[0])}
+
+
+def unseen(blk: str) -> list[str]:
+    """The ones no signature has covered yet. An agent may mark its own reading as settled; only a person settles it."""
+    entry = load().get(blk, {})
+    seen = entry.get("readings", readings(blk) if entry else [])  # a signature from before December 22 did not say
+    return [text for sid, text in readings(blk).items() if sid not in seen or " [open] " in text]
 
 
 def rev(blk: str) -> int:
@@ -117,6 +132,7 @@ def sign(blk: str) -> int:
         "signed_by": person(),
         "signed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "files": hashes,
+        "readings": sorted(readings(blk)),
         "neighbours": {n: {"rev": rev(n), "ports": ports(n, rev(n))} for n in constraints(blk).get("design", {}).get("neighbours", [])},
     }
     LOCK.mkdir(parents=True, exist_ok=True)

@@ -212,7 +212,7 @@ def survey(blk: str, cfg: dict, state: dict, seen: tuple = ()) -> dict[str, tupl
                 continue
         rec, now = state.get(stage, {}), inputs(blk, stage)
         if stage == "sign":
-            out[stage] = ("done", "signed") if signed(blk) and not unclear(blk) else ("wait", sign_note(blk))
+            out[stage] = ("done", "signed") if signed(blk) and not lock.unseen(blk) else ("wait", sign_note(blk))
             continue
         current = rec.get("inputs") == now and not rec.get("running")
         if current and rec.get("approved_by"):
@@ -226,25 +226,20 @@ def survey(blk: str, cfg: dict, state: dict, seen: tuple = ()) -> dict[str, tupl
         elif not rec and made and produced(blk, stage):
             out[stage] = ("wait", "files are already there; approve to keep them, or reject to have them redone")
         else:
-            why = "stopped partway; carries on from what is there" if rec.get("running") else "rejected" if rec.get("rejected") else ("the spec or its limits changed" if stage == "spec" else "what it was based on changed") if rec and not current else f"round {rec['tries'] + 1}" if rec.get("tries") else ""
+            asked = re.findall(r"(?m)^- (CHG-\d+) \[open\]", log.read_text(encoding="utf-8")) if stage == "spec" and not rec.get("rejected") and (log := ROOT / "docs" / "blocks" / blk / "changes.md").is_file() else []
+            why = f"asked for: {', '.join(asked)}" if asked else "stopped partway; carries on from what is there" if rec.get("running") else "rejected" if rec.get("rejected") else ("the spec or its limits changed" if stage == "spec" else "what it was based on changed") if rec and not current else f"round {rec['tries'] + 1}" if rec.get("tries") else ""
             out[stage] = ("ready", why)
     return out
-
-
-def unclear(blk: str) -> int:
-    """Open SPEC entries: the spec role's readings before a signature, or a contract problem an agent found after it."""
-    path = ROOT / "docs" / "blocks" / blk / "issues.md"
-    return len(re.findall(r"(?m)^- SPEC-\d+ \[open\]", path.read_text(encoding="utf-8"))) if path.is_file() else 0
 
 
 def sign_note(blk: str) -> str:
     if moved := lock.moved(blk) if unchanged(blk) else {}:
         return f"{', '.join(moved)} changed its ports; does this block still fit? make review BLK={blk}"
-    count = unclear(blk)
+    count = len(lock.unseen(blk))
     if unchanged(blk):
-        return f"{count} open question{'s' * (count > 1)} about the signed contract: make review BLK={blk}"
+        return f"{count} question{'s' * (count > 1)} from agents about the signed contract: make review BLK={blk}"
     what = f"what changed since revision {lock.rev(blk)}" if lock.rev(blk) else "the contract"
-    return f"sign {what}" + (f" and accept {count} open SPEC readings" if count else "") + f": make review BLK={blk}"
+    return f"sign {what}" + (f" and accept {count} reading{'s' * (count > 1)} of unclear lines" if count else "") + f": make review BLK={blk}"
 
 
 def signed(blk: str) -> bool:
@@ -525,8 +520,8 @@ def approve(blk: str, stage: str | None = None, why: str = "") -> int:
         others = [p.parent.name for p in sorted((ROOT / "designs").glob("*/constraints.toml"))
                   if blk in (d := constraints(p.parent.name).get("design", {})).get("neighbours", []) + d.get("children", [])]
         if before not in (None, ports()) and others:
-            print(f"its ports changed, and these blocks connect to it: {', '.join(others)}. "
-                  "Each is asked whether it still fits; until then it does not count as signed" + (", once they have your work" if team.remote() else ""))
+            print(f"its ports changed. Work on {', '.join(others)}, which connects to it, waits until its owner says that it still fits"
+                  + (". They are asked as soon as they have your work" if team.remote() else ""))
         print(shared_later(blk).strip() or f"next: make go BLK={blk}")
         return code
     status, note = survey(blk, cfg, state)[stage]
@@ -539,6 +534,12 @@ def approve(blk: str, stage: str | None = None, why: str = "") -> int:
     entry = {k: v for k, v in state.get(stage, {}).items() if k != "running"}
     record(blk, stage, entry | {"tries": 0, "inputs": inputs(blk, stage), "approved_by": person(), "rev": lock.rev(blk),
                                 "approved_at": datetime.date.today().isoformat()} | ({"why": " ".join(why.split())} if why.strip() else {}))
+    path, order = ROOT / "docs" / "blocks" / blk / "issues.md", list(STAGES)
+    if path.is_file():  # what was rejected on the way here is answered now
+        text = path.read_text(encoding="utf-8")
+        done = re.sub(r"(?m)^(- \w+-\d+) \[open\](.*)$", lambda m: f"{m[1]} [fixed]{m[2]}" if (r := re.search(lock.REJECTED, m[2])) and r[1] in order[:order.index(stage) + 1] else m[0], text)
+        if done != text:
+            path.write_text(done, encoding="utf-8", newline="\n")
     print(f"{blk}: {stage} accepted by {person()}" + shared_later(blk))
     return PASS
 

@@ -111,9 +111,7 @@ def review(blk: str) -> int:
                 print(f"{name}, which this block connects to, has other ports since revision {lock.rev(name)}:\n"
                       + "\n".join(f"  {x}" for x in difflib.ndiff(*sides) if x[0] in "+-") + (f"\n\nWhat else changed in its contract:\n{rest}" if rest else "")
                       + f"\n\nDoes {blk} still fit? If something in {blk} has to change: make change BLK={blk} WHY=\"...\"\n")
-            unclear = entries(blk, "issues.md", "open")
-            unclear = [x for x in unclear if x.startswith("- SPEC-")]
-            if unclear:
+            if unclear := lock.unseen(blk):
                 print("{'Agents found this wrong or unclear in it. Yes accepts what each entry proposes' if o.unchanged(blk) else 'The spec was unclear here. Signing accepts these readings'}:\n" + "\n".join(unclear) + "\n")
         elif stage == "arch":
             print("\n\n".join(f.read_text(encoding="utf-8").strip() for f in o.matches(blk, ["ADR"])) + "\n")
@@ -146,7 +144,7 @@ def report(blk: str) -> int:
         out += ["## Missing", "", *(f"- {x}" for x in todo), ""]
     out += ["## Contract", "", f"Revision {locked.get('rev', 0)}, signed by {locked['signed_by']} on {locked['signed_at'][:10]}."
             if locked else "Not signed.", ""]
-    if read := [x for x in entries(blk, "issues.md", "fixed") if x.startswith("- SPEC-")]:
+    if read := [x for sid, x in lock.readings(blk).items() if sid in locked.get("readings", [])]:
         out += ["Where the spec was unclear, and the reading that was signed:", *read, ""]
     if entries(blk, "changes.md"):
         out += ["Changes asked for along the way:", *entries(blk, "changes.md"), ""]

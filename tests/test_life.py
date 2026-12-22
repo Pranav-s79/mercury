@@ -89,6 +89,8 @@ ok("Ctrl-C, a closed terminal and a killed command leave no agent behind")
 p = start("rtl"); t = o("change", "cnt", "--why", "it must also count down when input down is 1"); assert "CHG-1 recorded against revision 1" in t and p.wait(5) == 0 and not alive()
 t = o("go", "cnt"); assert "running spec" in t; assert "+- CHG-1" in prompt() and "since revision 1 was signed" in prompt(), (t, last(), prompt()[-3000:])
 c, t = run("report.py", "review", "cnt"); assert '+   "name": "down"' in t and "CHG-1 [open]" in t and "count down when" in t
+with (proj / "docs/blocks/cnt/issues.md").open("a") as f: f.write("- SPEC-7 [fixed] (2026-01-01): wraps at the top\n")
+assert "wraps at the top" in run("report.py", "review", "cnt")[1]  # marked as settled by the agent itself, and shown all the same
 o("approve", "cnt"); assert "running arch" in o("go", "cnt"); assert "revision 1 to 2" in prompt() and "R3" in prompt(); o("approve", "cnt")
 ok("the spec changes in the middle of a job: stopped, contract updated, and later jobs are shown the difference")
 
@@ -107,7 +109,6 @@ ok("a requirement without a test goes back to the test writer")
 c, t = run("report.py", "review", "cnt"); assert "| R3 | down counts down | counts |" in t and "planted bugs caught" in t and 'WHY="why the skipped' in t, t
 assert "say why" in o("approve", "cnt", code=2); o("approve", "cnt", "--why", "formal not needed for a counter")
 c, t = run("report.py", "report", "cnt"); assert c == 1 and "NOT READY" in t and "synth" in t
-with (proj / "docs/blocks/cnt/issues.md").open("a") as f: f.write("- SPEC-7 [fixed] (2026-01-01): wraps at the top\n")
 o("go", "cnt"); c, t = run("report.py", "report", "cnt"); page = (proj / "docs/signoff/cnt.md").read_text()
 assert c == 0 and "READY, without pd, docs" in t and "Revision 2, signed by ana" in page and "formal not needed for a counter" in page and "cells at W5" in page and "the reading that was signed:\n- SPEC-7" in page, page
 ok("sign-off page: not ready until every stage is done, then with every requirement, check and approval")

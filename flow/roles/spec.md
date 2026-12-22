@@ -15,5 +15,5 @@ Turn designs/{blk}/spec.md into a machine-checkable contract.
   and timing included. Everything a designer or tester must know is in the contract; after signing they work from it, not the spec.
 - Write designs/{blk}/ref/model.py: a cycle-level Python reference model (no simulator imports). Running the file checks the model itself;
   make ref does that. Its docstring says how to call it: the test writer works from that.
-- Log every ambiguity in docs/blocks/{blk}/issues.md as SPEC-n with the spec line and the reading you chose. Never resolve one silently.
+- Log every ambiguity in docs/blocks/{blk}/issues.md as SPEC-n with the spec line and the reading you chose. Never resolve one silently, and leave it [open]: the signature closes it.
 - Done when make ref BLK={blk} exits 0; then stop. The owner reads the contract and your SPEC readings, and signs.
