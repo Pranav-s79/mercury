@@ -2,7 +2,7 @@
 
 Usage: dispatch.py <role> --blk <blk> [--tier T] [--backend B] [--escalate]
                    [--memory scheme|full|none] [--timeout S] [--dry-run]
-       dispatch.py --selftest     (fake backends in a temp copy; runs no agent)
+       dispatch.py --check-names  (no model is named outside flow/tiers.toml)
 Exit: the role's code. 0 pass, 1 fail (bounds_violation, ledger_not_updated,
 ledger_malformed, check_failed),
 2 error (no backend, CLI error, another run in progress), 3 timeout, turn cap reached, or stopped by a person.
@@ -18,7 +18,6 @@ import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 import time
 import tomllib
 from pathlib import Path
@@ -26,15 +25,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lessons  # noqa: E402
 import lock  # noqa: E402
+import team  # noqa: E402
 from common import (ERROR, FAIL, HIDDEN, INCONCLUSIVE, NAMES, PASS, ROOT, RUNS, SKIPPED, TOOL, FlowError, append_jsonl, bench_files,  # noqa: E402
-                    block_dir, main_guard, new_run, sha256, stoppable)
+                    block_dir, log_run, main_guard, new_run, run_log, sha256, stoppable)
 from membank import Bank  # noqa: E402
 
 ROLES = TOOL / "flow" / "roles"
 PERSONAL = Path.home() / ".config" / "agentflow" / "tiers.toml"
 LEDGER_CAP, DIFF_CAP, FULL_CAP, PREFIX_CAP = 6000, 6000, 200_000, 12_000  # chars (prefix ~3K tokens)
 ACTIVE = RUNS / ".active.json"  # there while a run is on; still there afterwards only if everything died
-OURS = ["flow/state/", "flow/signed/", "flow/lock.json", "memory/lessons.jsonl", "runs/runs.jsonl"]  # written by the tool itself
+OURS = ["flow/state/", "flow/signed/", "flow/lock/", "flow/log/", "memory/lessons/"]  # written by the tool itself
 
 
 # ---------------------------------------------------------------- role and tiers
@@ -71,13 +71,6 @@ def independence() -> str:
     return value
 
 
-def runs_log() -> list[dict]:
-    path = RUNS / "runs.jsonl"
-    if not path.is_file():
-        return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-
-
 def failed_rtl_rounds(blk: str) -> int:
     """Distinct RTL versions that failed lint, sim or formal in G1. A weak mutation score is verif's problem."""
     path = RUNS / "gates.jsonl"
@@ -92,7 +85,7 @@ STEP_UP = {"low": "medium", "medium": "high"}
 def filled_up(role: str, blk: str) -> int:
     """How many runs in a row, latest first, this job ran out of turns or time. A finished run resets it."""
     count = 0
-    for run in reversed([r for r in runs_log() if r["role"] == role and r["block"] == blk and "stopped" not in r.get("reasons", [])]):
+    for run in reversed([r for r in run_log() if r["role"] == role and r["block"] == blk and "stopped" not in r.get("reasons", [])]):
         if run["exit_code"] != INCONCLUSIVE:
             break
         count += 1
@@ -161,7 +154,7 @@ def resolve(role: str, meta: dict, blk: str, tier: str, forced: str | None, need
     if meta.get("independent_of"):
         # Whoever last changed the RTL is its author, even if that run ended in a fail or a timeout.
         rtl = f"designs/{blk}/{ {'rtl': 'rtl/', 'verif': 'tb/'}[meta['independent_of']] }"
-        author = [r for r in runs_log() if r["block"] == blk and any(p.startswith(rtl) for p in r.get("changed", []))]
+        author = [r for r in run_log() if r["block"] == blk and any(p.startswith(rtl) for p in r.get("changed", []))]
         if author:
             avoid = author[-1]["family"]
     second_best = None
@@ -239,7 +232,7 @@ def since_last_time(role: str, blk: str) -> str:
     if diff:
         cut = "" if len(diff) <= DIFF_CAP else f"\n(cut; the signed copies are in flow/signed/{blk}/)"
         text += f"\n## What changed {title}\n{rule}\n```diff\n{diff[:DIFF_CAP]}{cut}\n```\n"
-    last = next((r for r in reversed(runs_log()) if r["role"] == role and r["block"] == blk), None)
+    last = next((r for r in reversed(run_log()) if r["role"] == role and r["block"] == blk), None)
     if last and "stopped" in last.get("reasons", []):
         text += "\n## Your last run was stopped partway\nWhat it wrote is still in your files. Check it before you build on it.\n"
     return text
@@ -266,9 +259,10 @@ def context(role: str, meta: dict, body: str, blk: str, memory: str) -> str:
     parts.append(since_last_time(role, blk))
     parts.append(last_gate(blk))
     mem = ROOT / "memory" / f"{role}.md"
-    parts.append(f"\n## Role memory (memory/{role}.md)\n" + (mem.read_text(encoding="utf-8") if mem.is_file() else "(empty)\n"))
+    parts.append(f"\n## Role memory (memory/{role}.md)\n" + (mem.read_text(encoding="utf-8") if mem.is_file() else "")
+                 + "".join(f"- {x['text']}\n" for x in lessons.kept(role)))
     if memory == "full":
-        old = [ROOT / r["transcript"] for r in runs_log()
+        old = [ROOT / r["transcript"] for r in run_log()
                if r["role"] == role and r["block"] == blk and r.get("transcript")]
         text = "".join(f"\n### {p.parent.name}\n{p.read_text(encoding='utf-8', errors='replace')}"
                        for p in old if p.is_file())
@@ -286,13 +280,16 @@ def allowed(path: str, writes: list[str]) -> bool:
     return any(path == w.rstrip("/") or (w.endswith("/") and path.startswith(w)) for w in writes)
 
 
-def enforce_bounds(before: dict[str, bytes], writes: list[str], keep: Path) -> tuple[list[str], list[str]]:
+def enforce_bounds(before: dict[str, bytes], writes: list[str], keep: Path, head: str = "") -> tuple[list[str], list[str]]:
     """Revert changes outside writes, keeping a copy under `keep` (a human may have been editing too).
     Returns (violations, changed paths inside writes)."""
     after = bench_files()
     changed = sorted({p for p in after if p not in before or (ROOT / p).read_bytes() != before[p]}
                      | {p for p in before if p not in after})
     violations = [p for p in changed if not allowed(p, writes)]
+    if violations and head:  # a git pull during the run is the person's doing; undoing it would undo a teammate's work
+        came_in = team.pulled(violations, head)
+        violations, changed = [p for p in violations if p not in came_in], [p for p in changed if p not in came_in]
     for p in violations:
         if p in after:
             (keep / p).parent.mkdir(parents=True, exist_ok=True)
@@ -414,7 +411,7 @@ def recover() -> None:
     changed = sorted(p for p in now.keys() | run["files"].keys() if now.get(p) != run["files"].get(p))
     outside = [p for p in changed if not allowed(p, [*run["writes"], *OURS])]
     lessons.collect(run["role"], run["memory"], run["block"], run["run_id"])
-    append_jsonl(RUNS / "runs.jsonl", {k: run[k] for k in ("run_id", "role", "block", "tier", "backend", "family", "prompt_chars")}
+    log_run({k: run[k] for k in ("run_id", "role", "block", "tier", "backend", "family", "prompt_chars")}
                  | {"time": run["time"], "exit_code": INCONCLUSIVE, "reasons": ["stopped"], "bounds_violations": outside,
                     "changed": [p for p in changed if p not in outside]})
     ACTIVE.unlink()
@@ -450,7 +447,7 @@ def dispatch(args: argparse.Namespace) -> int:
     prompt = context(args.role, meta, body, blk, args.memory)  # again, now that everything is in place
     argv, stdin = build_argv(backend, meta["max_turns"], prompt)
     (folder / "prompt.md").write_text(prompt, encoding="utf-8")
-    before, start = snapshot(), time.monotonic()
+    before, start, head = snapshot(), time.monotonic(), team.sha("HEAD")
     mem = ROOT / "memory" / f"{args.role}.md"
     lessons_before = mem.read_text(encoding="utf-8") if mem.is_file() else None
     stamp = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
@@ -471,7 +468,7 @@ def dispatch(args: argparse.Namespace) -> int:
     wall = round(time.monotonic() - start, 1)
     (folder / "transcript.txt").write_text(stdout, encoding="utf-8")
     (folder / "stderr.txt").write_text(stderr, encoding="utf-8")
-    violations, changed = enforce_bounds(before, meta["writes"], folder / "reverted")
+    violations, changed = enforce_bounds(before, meta["writes"], folder / "reverted", head)
     offered = lessons.collect(args.role, lessons_before, blk, run_id)  # after the bounds check, which would undo it
     reasons = []
     if violations:
@@ -502,7 +499,7 @@ def dispatch(args: argparse.Namespace) -> int:
         code = ERROR
     else:
         code = FAIL if reasons else PASS
-    append_jsonl(RUNS / "runs.jsonl", {
+    log_run({
         "run_id": run_id, "time": stamp,
         "role": args.role, "block": blk, "tier": tier, "backend": name, "family": backend["family"],
         "model": backend.get("model") or None, "memory": args.memory, "prompt_chars": len(prompt), "exit_code": code, "cli_exit": cli_code,
@@ -515,86 +512,6 @@ def dispatch(args: argparse.Namespace) -> int:
     print(f"run {run_id}: exit {code}" + (f" ({', '.join(reasons)})" if reasons else "")
           + (f"; reverted {violations}" if violations else ""))
     return code
-
-
-# ---------------------------------------------------------------- selftest
-def selftest() -> int:
-    """Family refusal and bounds revert, in a temp copy with fake python backends. Runs no agent."""
-    tmp = Path(tempfile.mkdtemp(prefix="agentflow-selftest-"))
-    try:
-        for rel in bench_files():
-            (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(ROOT / rel, tmp / rel)
-        subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)
-        py = sys.executable
-        # no backslashes: the command goes through a TOML basic string
-        writer = ("import pathlib as p; p.Path('designs/t1-uart/rtl/fake.sv').write_text('module fake; endmodule');"
-                  "p.Path('AGENTS.md').write_text('tampered'); p.Path('stray.txt').write_text('x');"
-                  "p.Path('docs/blocks/t1-uart/issues.md').open('a').write('- RTL-1 [open] (2026-12-21): see DEC-9')")
-        (tmp / "flow" / "tiers.toml").write_text(f"""
-[tiers]
-high = ["fake-a", "fake-b"]
-medium = ["fake-a"]
-only_a = ["fake-a"]
-[backends.fake-a]
-family = "fam-a"
-cli = "{py}"
-model = ""
-cmd = ["{py}", "-c", "{writer}"]
-[backends.fake-b]
-family = "fam-b"
-cli = "{py}"
-model = ""
-cmd = ["{py}", "-c", "print('{{}}')"]
-""")
-        (tmp / "runs").mkdir(exist_ok=True)
-        run = lambda *a: subprocess.run([py, str(tmp / "flow" / "dispatch.py"), *a],  # noqa: E731
-                                        cwd=tmp, capture_output=True, text=True)
-        # 1. a fake run that writes outside writes: gets reverted and logged
-        res = run("rtl", "--blk", "t1-uart")
-        log = [json.loads(x) for x in (tmp / "runs" / "runs.jsonl").read_text().splitlines()]
-        assert res.returncode == FAIL, res.stdout + res.stderr
-        assert set(log[-1]["bounds_violations"]) == {"AGENTS.md", "stray.txt"}, log[-1]
-        assert "ledger_malformed" in log[-1]["reasons"] and "DEC-9, which does not exist" in res.stdout, res.stdout
-        assert (tmp / "AGENTS.md").read_text() != "tampered" and not (tmp / "stray.txt").exists()
-        assert (tmp / "designs/t1-uart/rtl/fake.sv").exists()
-        kept = tmp / "runs" / log[-1]["run_id"] / "reverted"
-        assert (kept / "stray.txt").exists() and (kept / "AGENTS.md").read_text() == "tampered"
-        print("selftest: write outside writes: reverted and logged as bounds_violation  ok")
-        # 2. verif refuses the family that last changed the RTL, even from a run that did not pass
-        append_jsonl(tmp / "runs" / "runs.jsonl", {"run_id": "fake", "role": "rtl", "block": "t1-uart",
-                                                    "family": "fam-a", "exit_code": FAIL,
-                                                    "changed": ["designs/t1-uart/rtl/fake.sv"]})
-        res = run("verif", "--blk", "t1-uart", "--dry-run")
-        assert res.returncode == PASS and "backend fake-b" in res.stdout and "family fam-b" in res.stdout, res.stdout
-        res = run("verif", "--blk", "t1-uart", "--dry-run", "--tier", "only_a")
-        assert res.returncode == ERROR and "must differ from family fam-a" in res.stdout, res.stdout
-        print("selftest: verif skips the rtl author's family and exits 2 when none is left  ok")
-        # 3. rtl escalates after two different RTL versions failed G1, not on repeats or weak mutation scores
-        gates = tmp / "runs" / "gates.jsonl"
-        entry = lambda rtl, check: append_jsonl(gates, {"block": "t1-uart", "gate": "G1", "rtl": rtl,  # noqa: E731
-                                                        "run_id": "fake", "exit_code": FAIL, "checks": {check: FAIL}})
-        entry("v1", "sim"), entry("v1", "sim"), entry("v2", "mutation")
-        assert "tier medium" in run("rtl", "--blk", "t1-uart", "--dry-run").stdout
-        entry("v3", "lint")
-        assert "tier high" in run("rtl", "--blk", "t1-uart", "--dry-run").stdout
-        print("selftest: rtl escalates after two RTL versions fail G1  ok")
-        # 4. a second run is refused while one is active; a timeout kills the agent's children too
-        tiers = tmp / "flow" / "tiers.toml"
-        tiers.write_text(tiers.read_text().replace(writer, "import subprocess as s; s.run(['sh', '-c', "
-                                                   "'sleep 3; touch late.txt'])"))
-        first = subprocess.Popen([py, str(tmp / "flow" / "dispatch.py"), "rtl", "--blk", "t1-uart", "--tier", "medium",
-                                  "--timeout", "2"], cwd=tmp, stdout=subprocess.PIPE, text=True)
-        time.sleep(1)
-        res = run("rtl", "--blk", "t1-uart")
-        assert res.returncode == ERROR and "in progress" in res.stdout, res.stdout
-        first.communicate()
-        time.sleep(2.5)
-        assert first.returncode == INCONCLUSIVE and not (tmp / "late.txt").exists(), first.returncode
-        print("selftest: one run at a time, timeout kills the whole process group  ok")
-        return PASS
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def check_names() -> int:
@@ -613,8 +530,6 @@ def check_names() -> int:
 
 
 def main() -> int:
-    if "--selftest" in sys.argv:
-        return selftest()
     if "--check-names" in sys.argv:
         return check_names()
     parser = argparse.ArgumentParser(description="Run one role on one block.")

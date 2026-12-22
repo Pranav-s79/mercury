@@ -1,0 +1,606 @@
+{
+"files": {
+"designs/alu/constraints.toml": "[design]\ntop = \"alu\"\nneighbours = [\"control_unit\", \"regfile\", \"imm_gen\", \"lsu\", \"next_pc\", \"core\"]\n\n[synth]\nmax_cells = 900\n\n[pd]\nclock_period_ns = 8.0\n",
+"designs/alu/contract.json": "{\n  \"name\": \"alu\",\n  \"params\": {},\n  \"ports\": [\n    {\n      \"name\": \"a\",\n      \"dir\": \"input\",\n      \"width\": 32,\n      \"description\": \"left operand: rs1, pc or zero\"\n    },\n    {\n      \"name\": \"b\",\n      \"dir\": \"input\",\n      \"width\": 32,\n      \"description\": \"right operand: rs2 or immediate\"\n    },\n    {\n      \"name\": \"op\",\n      \"dir\": \"input\",\n      \"width\": 4,\n      \"description\": \"alu_op_e operation select\"\n    },\n    {\n      \"name\": \"result\",\n      \"dir\": \"output\",\n      \"width\": 32,\n      \"description\": \"operation result; doubles as data address and JALR sum\"\n    }\n  ],\n  \"reset\": \"none (purely combinational, no state)\",\n  \"timing\": [\n    \"result settles in the same cycle as a, b and op\",\n    \"shift amount is b[4:0]; b[31:5] is ignored for shifts\",\n    \"unused op encodings 10-15 drive result = 0\"\n  ]\n}\n",
+"designs/branch_unit/constraints.toml": "[design]\ntop = \"branch_unit\"\nneighbours = [\"control_unit\", \"regfile\", \"next_pc\", \"core\"]\n\n[synth]\nmax_cells = 320\n\n[pd]\nclock_period_ns = 8.0\n",
+"designs/branch_unit/contract.json": "{\n  \"name\": \"branch_unit\",\n  \"params\": {},\n  \"ports\": [\n    {\n      \"name\": \"branch\",\n      \"dir\": \"input\",\n      \"width\": 1,\n      \"description\": \"instruction is a conditional branch\"\n    },\n    {\n      \"name\": \"funct3\",\n      \"dir\": \"input\",\n      \"width\": 3,\n      \"description\": \"comparison select\"\n    },\n    {\n      \"name\": \"rs1_data\",\n      \"dir\": \"input\",\n      \"width\": 32,\n      \"description\": \"first compare operand\"\n    },\n    {\n      \"name\": \"rs2_data\",\n      \"dir\": \"input\",\n      \"width\": 32,\n      \"description\": \"second compare operand\"\n    },\n    {\n      \"name\": \"taken\",\n      \"dir\": \"output\",\n      \"width\": 1,\n      \"description\": \"condition true and branch set\"\n    }\n  ],\n  \"reset\": \"none (combinational)\",\n  \"timing\": [\n    \"taken is valid in the same cycle as the register read data\",\n    \"taken is forced to 0 whenever branch is 0\"\n  ]\n}\n",
+"designs/control_unit/constraints.toml": "[design]\ntop = \"control_unit\"\nneighbours = [\"alu\", \"branch_unit\", \"imm_gen\", \"lsu\", \"next_pc\", \"regfile\", \"core\"]\n\n[synth]\nmax_cells = 260\n\n[pd]\nclock_period_ns = 8.0\n",
+"designs/control_unit/contract.json": "{\n  \"name\": \"control_unit\",\n  \"params\": {},\n  \"ports\": [\n    {\n      \"name\": \"opcode\",\n      \"dir\": \"input\",\n      \"width\": 7,\n      \"description\": \"instr[6:0]\"\n    },\n    {\n      \"name\": \"funct3\",\n      \"dir\": \"input\",\n      \"width\": 3,\n      \"description\": \"instr[14:12]\"\n    },\n    {\n      \"name\": \"funct7\",\n      \"dir\": \"input\",\n      \"width\": 7,\n      \"description\": \"instr[31:25]\"\n    },\n    {\n      \"name\": \"rd\",\n      \"dir\": \"input\",\n      \"width\": 5,\n      \"description\": \"destination field, checked for SYSTEM\"\n    },\n    {\n      \"name\": \"rs1\",\n      \"dir\": \"input\",\n      \"width\": 5,\n      \"description\": \"source field, checked for SYSTEM\"\n    },\n    {\n      \"name\": \"funct12\",\n      \"dir\": \"input\",\n      \"width\": 12,\n      \"description\": \"instr[31:20], ECALL/EBREAK select\"\n    },\n    {\n      \"name\": \"reg_write\",\n      \"dir\": \"output\",\n      \"width\": 1,\n      \"description\": \"write rd\"\n    },\n    {\n      \"name\": \"alu_a_sel\",\n      \"dir\": \"output\",\n      \"width\": 2,\n      \"description\": \"A_RS1, A_PC or A_ZERO\"\n    },\n    {\n      \"name\": \"alu_b_sel\",\n      \"dir\": \"output\",\n      \"width\": 1,\n      \"description\": \"rs2 or immediate\"\n    },\n    {\n      \"name\": \"alu_op\",\n      \"dir\": \"output\",\n      \"width\": 4,\n      \"description\": \"ALU operation\"\n    },\n    {\n      \"name\": \"imm_type\",\n      \"dir\": \"output\",\n      \"width\": 3,\n      \"description\": \"immediate format\"\n    },\n    {\n      \"name\": \"mem_read\",\n      \"dir\": \"output\",\n      \"width\": 1,\n      \"description\": \"load\"\n    },\n    {\n      \"name\": \"mem_write\",\n      \"dir\": \"output\",\n      \"width\": 1,\n      \"description\": \"store\"\n    },\n    {\n      \"name\": \"wb_sel\",\n      \"dir\": \"output\",\n      \"width\": 2,\n      \"description\": \"writeback source\"\n    },\n    {\n      \"name\": \"branch\",\n      \"dir\": \"output\",\n      \"width\": 1,\n      \"description\": \"conditional branch\"\n    },\n    {\n      \"name\": \"jal\",\n      \"dir\": \"output\",\n      \"width\": 1,\n      \"description\": \"JAL\"\n    },\n    {\n      \"name\": \"jalr\",\n      \"dir\": \"output\",\n      \"width\": 1,\n      \"description\": \"JALR\"\n    },\n    {\n      \"name\": \"ecall\",\n      \"dir\": \"output\",\n      \"width\": 1,\n      \"description\": \"ECALL\"\n    },\n    {\n      \"name\": \"ebreak\",\n      \"dir\": \"output\",\n      \"width\": 1,\n      \"description\": \"EBREAK\"\n    },\n    {\n      \"name\": \"illegal\",\n      \"dir\": \"output\",\n      \"width\": 1,\n      \"description\": \"not an RV32I encoding\"\n    }\n  ],\n  \"reset\": \"none (combinational truth table)\",\n  \"timing\": [\n    \"all outputs settle in the fetch cycle\",\n    \"when illegal is 1, reg_write, mem_read, mem_write, branch, jal and jalr are 0\"\n  ]\n}\n",
+"designs/core/constraints.toml": "[design]\ntop = \"core\"\nneighbours = [\"alu\", \"branch_unit\", \"control_unit\", \"imm_gen\", \"lsu\", \"next_pc\", \"regfile\"]\n\n[synth]\nmax_cells = 4200\n\n[pd]\nclock_period_ns = 20.0\n",
+"designs/core/contract.json": "{\n  \"name\": \"core\",\n  \"params\": {\n    \"RESET_VECTOR\": \"logic [31:0], default 32'h0000_0000\"\n  },\n  \"ports\": [\n    {\n      \"name\": \"clk\",\n      \"dir\": \"input\",\n      \"width\": 1,\n      \"description\": \"clock\"\n    },\n    {\n      \"name\": \"reset\",\n      \"dir\": \"input\",\n      \"width\": 1,\n      \"description\": \"synchronous reset\"\n    },\n    {\n      \"name\": \"imem_addr\",\n      \"dir\": \"output\",\n      \"width\": 32,\n      \"description\": \"fetch address\"\n    },\n    {\n      \"name\": \"imem_rdata\",\n      \"dir\": \"input\",\n      \"width\": 32,\n      \"description\": \"instruction word\"\n    },\n    {\n      \"name\": \"imem_fault\",\n      \"dir\": \"input\",\n      \"width\": 1,\n      \"description\": \"fetch address unmapped\"\n    },\n    {\n      \"name\": \"dmem_addr\",\n      \"dir\": \"output\",\n      \"width\": 32,\n      \"description\": \"data byte address\"\n    },\n    {\n      \"name\": \"dmem_re\",\n      \"dir\": \"output\",\n      \"width\": 1,\n      \"description\": \"load in progress\"\n    },\n    {\n      \"name\": \"dmem_we\",\n      \"dir\": \"output\",\n      \"width\": 1,\n      \"description\": \"store commits this edge\"\n    },\n    {\n      \"name\": \"dmem_wstrb\",\n      \"dir\": \"output\",\n      \"width\": 4,\n      \"description\": \"byte strobes\"\n    },\n    {\n      \"name\": \"dmem_wdata\",\n      \"dir\": \"output\",\n      \"width\": 32,\n      \"description\": \"store data\"\n    },\n    {\n      \"name\": \"dmem_rdata\",\n      \"dir\": \"input\",\n      \"width\": 32,\n      \"description\": \"load word\"\n    },\n    {\n      \"name\": \"dmem_fault\",\n      \"dir\": \"input\",\n      \"width\": 1,\n      \"description\": \"data address unmapped\"\n    },\n    {\n      \"name\": \"halted\",\n      \"dir\": \"output\",\n      \"width\": 1,\n      \"description\": \"core stopped on a trap\"\n    },\n    {\n      \"name\": \"trap_cause\",\n      \"dir\": \"output\",\n      \"width\": 4,\n      \"description\": \"mcause-numbered reason\"\n    },\n    {\n      \"name\": \"trap_pc\",\n      \"dir\": \"output\",\n      \"width\": 32,\n      \"description\": \"PC of the trapping instruction\"\n    },\n    {\n      \"name\": \"trap_tval\",\n      \"dir\": \"output\",\n      \"width\": 32,\n      \"description\": \"trap value\"\n    }\n  ],\n  \"reset\": \"synchronous, active high; clears PC and trap registers, not the register file\",\n  \"timing\": [\n    \"one instruction per clk cycle, no stalls\",\n    \"imem_rdata and dmem_rdata must return combinationally in the address cycle\",\n    \"stores commit at the rising edge when dmem_we is 1\",\n    \"after a trap halted stays 1 until reset\"\n  ]\n}\n",
+"designs/imm_gen/constraints.toml": "[design]\ntop = \"imm_gen\"\nneighbours = [\"control_unit\", \"alu\", \"next_pc\", \"core\"]\n\n[synth]\nmax_cells = 120\n\n[pd]\nclock_period_ns = 8.0\n",
+"designs/imm_gen/contract.json": "{\n  \"name\": \"imm_gen\",\n  \"params\": {},\n  \"ports\": [\n    {\n      \"name\": \"instr\",\n      \"dir\": \"input\",\n      \"width\": 32,\n      \"description\": \"raw instruction word\"\n    },\n    {\n      \"name\": \"imm_type\",\n      \"dir\": \"input\",\n      \"width\": 3,\n      \"description\": \"imm_type_e format select\"\n    },\n    {\n      \"name\": \"imm\",\n      \"dir\": \"output\",\n      \"width\": 32,\n      \"description\": \"sign-extended immediate\"\n    }\n  ],\n  \"reset\": \"none (wiring and a mux)\",\n  \"timing\": [\n    \"imm is valid in the same cycle as instr and imm_type\",\n    \"bit 0 of B and J immediates is constant 0\"\n  ]\n}\n",
+"designs/lsu/constraints.toml": "[design]\ntop = \"lsu\"\nneighbours = [\"control_unit\", \"alu\", \"regfile\", \"core\"]\n\n[synth]\nmax_cells = 420\n\n[pd]\nclock_period_ns = 8.0\n",
+"designs/lsu/contract.json": "{\n  \"name\": \"lsu\",\n  \"params\": {},\n  \"ports\": [\n    {\n      \"name\": \"mem_read\",\n      \"dir\": \"input\",\n      \"width\": 1,\n      \"description\": \"load this cycle\"\n    },\n    {\n      \"name\": \"mem_write\",\n      \"dir\": \"input\",\n      \"width\": 1,\n      \"description\": \"store this cycle\"\n    },\n    {\n      \"name\": \"funct3\",\n      \"dir\": \"input\",\n      \"width\": 3,\n      \"description\": \"access size and signedness\"\n    },\n    {\n      \"name\": \"addr\",\n      \"dir\": \"input\",\n      \"width\": 32,\n      \"description\": \"byte address from the ALU\"\n    },\n    {\n      \"name\": \"store_data\",\n      \"dir\": \"input\",\n      \"width\": 32,\n      \"description\": \"rs2 value\"\n    },\n    {\n      \"name\": \"mem_rdata\",\n      \"dir\": \"input\",\n      \"width\": 32,\n      \"description\": \"word read from data memory\"\n    },\n    {\n      \"name\": \"wstrb\",\n      \"dir\": \"output\",\n      \"width\": 4,\n      \"description\": \"per-lane write enable\"\n    },\n    {\n      \"name\": \"mem_wdata\",\n      \"dir\": \"output\",\n      \"width\": 32,\n      \"description\": \"store data replicated into lanes\"\n    },\n    {\n      \"name\": \"load_data\",\n      \"dir\": \"output\",\n      \"width\": 32,\n      \"description\": \"extended load result\"\n    },\n    {\n      \"name\": \"load_misaligned\",\n      \"dir\": \"output\",\n      \"width\": 1,\n      \"description\": \"misaligned load\"\n    },\n    {\n      \"name\": \"store_misaligned\",\n      \"dir\": \"output\",\n      \"width\": 1,\n      \"description\": \"misaligned store\"\n    }\n  ],\n  \"reset\": \"none (combinational byte-lane logic)\",\n  \"timing\": [\n    \"store strobes and data are produced in the same cycle as addr\",\n    \"load_data is valid in the cycle mem_rdata returns, which is the address cycle\",\n    \"wstrb is 0000 whenever mem_write is 0\"\n  ]\n}\n",
+"designs/next_pc/constraints.toml": "[design]\ntop = \"next_pc\"\nneighbours = [\"alu\", \"branch_unit\", \"imm_gen\", \"control_unit\", \"core\"]\n\n[synth]\nmax_cells = 340\n\n[pd]\nclock_period_ns = 8.0\n",
+"designs/next_pc/contract.json": "{\n  \"name\": \"next_pc\",\n  \"params\": {},\n  \"ports\": [\n    {\n      \"name\": \"pc\",\n      \"dir\": \"input\",\n      \"width\": 32,\n      \"description\": \"current PC\"\n    },\n    {\n      \"name\": \"imm\",\n      \"dir\": \"input\",\n      \"width\": 32,\n      \"description\": \"B or J offset\"\n    },\n    {\n      \"name\": \"alu_result\",\n      \"dir\": \"input\",\n      \"width\": 32,\n      \"description\": \"rs1 + imm for JALR\"\n    },\n    {\n      \"name\": \"branch_taken\",\n      \"dir\": \"input\",\n      \"width\": 1,\n      \"description\": \"from branch_unit\"\n    },\n    {\n      \"name\": \"jal\",\n      \"dir\": \"input\",\n      \"width\": 1,\n      \"description\": \"JAL\"\n    },\n    {\n      \"name\": \"jalr\",\n      \"dir\": \"input\",\n      \"width\": 1,\n      \"description\": \"JALR\"\n    },\n    {\n      \"name\": \"pc_plus4\",\n      \"dir\": \"output\",\n      \"width\": 32,\n      \"description\": \"fall-through and link address\"\n    },\n    {\n      \"name\": \"next_pc\",\n      \"dir\": \"output\",\n      \"width\": 32,\n      \"description\": \"address of next fetch\"\n    },\n    {\n      \"name\": \"target\",\n      \"dir\": \"output\",\n      \"width\": 32,\n      \"description\": \"redirect target, used as trap value\"\n    },\n    {\n      \"name\": \"target_misaligned\",\n      \"dir\": \"output\",\n      \"width\": 1,\n      \"description\": \"redirect to a non word aligned address\"\n    }\n  ],\n  \"reset\": \"none (combinational; the PC flop lives in core)\",\n  \"timing\": [\n    \"next_pc settles before the rising edge of the same cycle\",\n    \"target_misaligned is only set when a redirect actually happens\"\n  ]\n}\n",
+"designs/regfile/constraints.toml": "[design]\ntop = \"regfile\"\nneighbours = [\"alu\", \"branch_unit\", \"lsu\", \"control_unit\", \"core\"]\n\n[synth]\nmax_cells = 1600\n\n[pd]\nclock_period_ns = 8.0\n",
+"designs/regfile/contract.json": "{\n  \"name\": \"regfile\",\n  \"params\": {},\n  \"ports\": [\n    {\n      \"name\": \"clk\",\n      \"dir\": \"input\",\n      \"width\": 1,\n      \"description\": \"clock\"\n    },\n    {\n      \"name\": \"we\",\n      \"dir\": \"input\",\n      \"width\": 1,\n      \"description\": \"write enable\"\n    },\n    {\n      \"name\": \"rs1_addr\",\n      \"dir\": \"input\",\n      \"width\": 5,\n      \"description\": \"read port 1 address\"\n    },\n    {\n      \"name\": \"rs2_addr\",\n      \"dir\": \"input\",\n      \"width\": 5,\n      \"description\": \"read port 2 address\"\n    },\n    {\n      \"name\": \"rd_addr\",\n      \"dir\": \"input\",\n      \"width\": 5,\n      \"description\": \"write address\"\n    },\n    {\n      \"name\": \"rd_data\",\n      \"dir\": \"input\",\n      \"width\": 32,\n      \"description\": \"write data\"\n    },\n    {\n      \"name\": \"rs1_data\",\n      \"dir\": \"output\",\n      \"width\": 32,\n      \"description\": \"read data 1\"\n    },\n    {\n      \"name\": \"rs2_data\",\n      \"dir\": \"output\",\n      \"width\": 32,\n      \"description\": \"read data 2\"\n    }\n  ],\n  \"reset\": \"no reset port; contents zeroed by an initial block at configuration or time 0\",\n  \"timing\": [\n    \"reads are combinational\",\n    \"write lands on the rising clk edge when we is 1\",\n    \"a read of the register being written returns the old value until after the edge\"\n  ]\n}\n",
+"docs/adr/0001-alu-separate-comparators.md": "# ADR 0001: ALU keeps separate set-less-than comparators\n\nStatus: accepted\nDate: 2026-10-28\n\n## Context\nSLT and SLTU can be derived from the subtractor's carry and sign bits, or\nbuilt as two comparators next to it.\n\n## Options\n- Derive from the subtractor: fewer cells, but result selection then waits\n  for the whole carry chain plus an overflow correction.\n- Separate comparators: more cells, shorter and easier to read.\n\n## Decision\nSeparate comparators. On run 20261027T160000Z-synth-alu-2201 the derived\nversion saved 29 cells and lost 0.25 ns.\n\n## Consequences\nThe cell budget of 900 has less slack. Revisit only if area becomes the\nfailing check, not to chase a smaller netlist for its own sake.\n\nLinked from: alu/DEC-5\n",
+"docs/adr/0002-lsu-misaligned-trap.md": "# ADR 0002: misaligned data accesses trap\n\nStatus: accepted\nDate: 2026-10-16\n\n## Context\nRV32I lets an implementation either complete a misaligned access or trap.\nData memory is one 32-bit word wide and every instruction has one cycle.\n\n## Options\n- Split into two transactions: needs a stall, state in lsu and a ready\n  handshake on the data port.\n- Two-port memory reading both words: breaks the LUT RAM mapping.\n- Trap: a comparator on the low address bits.\n\n## Decision\nTrap with cause 4 for loads and 6 for stores, tval set to the address.\n\n## Consequences\nlsu stays stateless. Compiled code must keep natural alignment. core's\npriority chain gains two entries, and a pipeline in phase 3 may reopen this.\n\nLinked from: lsu/DEC-6\n",
+"docs/adr/0003-regfile-no-reset.md": "# ADR 0003: register file has no reset\n\nStatus: accepted\nDate: 2026-10-12\n\n## Context\nClearing all registers on reset made every bit a flip-flop on the FPGA.\n\n## Options\n- Keep the reset and accept 1024 flops plus two 32:1 read muxes.\n- A sequencer that zeroes one entry per cycle after reset: adds a state\n  machine and delays the first instruction by 32 cycles.\n- Drop the reset and use an initial block.\n\n## Decision\nDrop the reset. RISC-V leaves register values undefined after reset.\n\n## Consequences\nA warm reset keeps old register values; software must initialise what it\nreads. ASIC flows ignore initial blocks and would need another answer.\n\nLinked from: regfile/DEC-3\n",
+"docs/adr/0004-core-clock-budget.md": "# ADR 0004: clock targets for core and blocks\n\nStatus: accepted\nDate: 2026-10-18\n\n## Context\nThe single-cycle path crosses both asynchronous memories, so the core\ncannot run near the speed any one block reaches.\n\n## Options\n- One period everywhere: blocks look trivially easy or core always fails.\n- Separate targets: blocks tight, core realistic.\n\n## Decision\ncore is constrained at 20 ns, each leaf block at 8 ns with estimated input\ndelays.\n\n## Consequences\nA block that meets 8 ns can still be on the core critical path. Block slack\nis not proof of core timing; only a core pd run is.\n\nLinked from: core/DEC-6\n",
+"docs/adr/0005-control_unit-strict-decode.md": "# ADR 0005: strict decode, illegal means no side effects\n\nStatus: accepted\nDate: 2026-10-08\n\n## Context\nA lenient decoder is smaller, but turns bad code into silent wrong results.\n\n## Options\n- Decode only the bits needed to tell legal instructions apart.\n- Match every defined field and trap on the rest.\n\n## Decision\nMatch every defined field. When illegal is set, a final block forces all\nstate-changing controls low.\n\n## Consequences\nThe decode cone is bigger and every reserved encoding needs a test. Core\nrelies on the override and does not gate controls with illegal a second time.\n\nLinked from: control_unit/DEC-3, control_unit/DEC-4\n",
+"docs/adr/0006-next_pc-misaligned-on-jump.md": "# ADR 0006: misaligned targets are reported on the jump\n\nStatus: accepted\nDate: 2026-11-05\n\n## Context\nWithout the C extension, instructions sit on 4-byte boundaries. A bad\ntarget can be reported by the jumping instruction or by the later fetch.\n\n## Options\n- Let the fetch fault: simple, but trap_pc then names an address with no\n  instruction and the link register has already been written.\n- Flag it on the jump, only when the jump or branch is actually taken.\n\n## Decision\nFlag on the jump. core treats it as an exception, so rd and PC stay put.\n\n## Consequences\nnext_pc needs redirect in the flag term, which puts branch_taken into the\nexception chain and therefore into commit.\n\nLinked from: next_pc/DEC-5\n",
+"docs/blocks/alu/decisions.md": "# alu decisions\n\n- DEC-1 (2026-10-02): All ten operations are computed in parallel and picked by one case mux on op. Hand-shared carry chains were rejected because the first netlist was already under the cell budget.\n- DEC-2 (2026-10-05): Shift distance comes from b[4:0] only, so SLL by 33 behaves as SLL by 1. This is what the ISA asks and verif must not treat it as a bug.\n- DEC-3 (2026-10-09): SUB reuses the ADD carry chain by inverting b and setting carry-in, written out by hand in RTL to force one adder.\n- DEC-4 (2026-10-20): Supersedes DEC-3: the hand-built add/sub came out 41 cells larger than letting Yosys infer it from plain a - b, so we went back to the two plain operators.\n- DEC-5 (2026-10-28): SLT and SLTU keep their own comparators instead of reading the subtractor's sign and carry. See adr/0001 for the measurement.\n- DEC-6 (2026-11-04): The default arm of the case drives 32'h0 and not 'x, so that an unused op encoding can never leak unknowns into the data address seen by lsu.\n- DEC-7 (2026-11-12): Right shifts are built as a single funnel shifter shared by SRL and SRA, with the fill bit chosen by op.\n- DEC-8 (2026-11-21): Do not gate operands with an enable to save switching power. The mux it adds sits on the longest path, core/DEC-6 counts every level there.\n- DEC-9 (2026-12-01): Amends DEC-7: the funnel shifter is kept but SLL no longer goes through it by bit reversal; the reversal layers cost 0.4 ns on the load address path (core/PD-1).\n- DEC-10 (2026-12-10): No flags output (zero, carry) will be added. branch_unit compares for itself and nothing else consumes flags.\n",
+"docs/blocks/alu/issues.md": "# alu issues\n\n- SPEC-1 [fixed] (2026-10-04): Spec text did not say whether SLT writes a full word. Clarified: result is 32'd1 or 32'd0.\n- RTL-1 [fixed] (2026-10-18): SRA filled with zeros for negative a because the $signed cast was lost inside a ternary; a = 0x8000_0000 shifted by 4 gave 0x0800_0000.\n- VERIF-1 [fixed] (2026-10-26): Coverage showed op codes 10 to 15 never driven; added a directed loop.\n- RTL-2 [wontfix] (2026-11-06): Lint warns about incomplete enum case in the result mux. The default arm is intentional per alu/DEC-6.\n- PD-1 [open] (2026-11-25): Worst block path is b[2] through the right shifter to result[0], 6.9 ns of 8.0, run 20261125T141200Z-pd-alu-9c02.\n- VERIF-2 [fixed] (2026-11-27): Scoreboard computed SRA with Python's unsigned shift and flagged 212 false mismatches in 20261127T090300Z-gate1-alu-1b77.\n- RTL-3 [open] (2026-12-03): abc splits the adder and subtractor differently between runs; cell count moves between 781 and 846 with no source change.\n- VERIF-3 [fixed] (2026-12-09): Mutation run 20261209T113000Z-mutate-alu-44de left 3 survivors, all in the SLTU arm; no test uses a = 0xFFFF_FFFF with b = 0.\n- PD-2 [open] (2026-12-18): Hold margin on result is only 0.02 ns in the flattened core netlist.\n",
+"docs/blocks/alu/metrics.json": "{\n  \"cells\": 812,\n  \"max_path_ns\": 6.9,\n  \"mutation_score\": 0.93,\n  \"run_id\": \"20261218T090000Z-gate2-alu-7e10\"\n}\n",
+"docs/blocks/branch_unit/decisions.md": "# branch_unit decisions\n\n- DEC-1 (2026-10-03): Branch comparisons are done locally with their own comparators; the ALU is not borrowed, which keeps op selection free of any branch case.\n- DEC-2 (2026-10-11): The three base relations eq, lt and ltu are computed once and the other three results are their inverses. No separate greater-than logic.\n- DEC-3 (2026-10-22): funct3 values 010 and 011 give taken = 0 here. Raising the trap is control_unit's job (control_unit/DEC-3), so the unit carries no illegal output.\n- DEC-4 (2026-11-06): taken is qualified by branch inside this module rather than in next_pc, so a non-branch with a matching funct3 can never redirect.\n- DEC-5 (2026-11-19): To shorten the path into next_pc, lt and ltu are derived from one 33-bit subtractor with operands extended by sign or zero according to funct3[1].\n- DEC-6 (2026-12-04): Replaces DEC-5: the shared subtractor added a mux in front of the carry chain and lost 0.3 ns, so we are back to two independent comparators. Area cost of 38 cells is accepted.\n",
+"docs/blocks/branch_unit/issues.md": "# branch_unit issues\n\n- RTL-1 [fixed] (2026-10-12): BGE returned 0 for equal operands: it had been coded as gt instead of the inverse of lt.\n- VERIF-1 [fixed] (2026-10-29): The testbench never drove branch = 0 with funct3 = 000 and equal registers, so the qualification was untested.\n- RTL-2 [fixed] (2026-11-24): After the shared subtractor change, BLTU with rs1_data = 1 and rs2_data = 0x8000_0000 reported not taken. Zero extension was keyed on the wrong funct3 bit.\n- VERIF-2 [open] (2026-12-06): Formal cover for F3_BGEU with rs1 = rs2 = 0 returns inconclusive at depth 1 under the sby config in 20261206T083000Z-formal-branch_unit-7ad0.\n- PD-1 [wontfix] (2026-12-13): eq is a 32-bit XOR reduce and places far from the comparators; routing is 58 percent of the 5.1 ns path.\n- SPEC-1 [wontfix] (2026-12-14): Request for a separate illegal-funct3 output was declined, see branch_unit/DEC-3.\n",
+"docs/blocks/branch_unit/metrics.json": "{\n  \"cells\": 243,\n  \"max_path_ns\": 5.1,\n  \"mutation_score\": 0.97,\n  \"run_id\": \"20261213T101000Z-gate2-branch_unit-0aa4\"\n}\n",
+"docs/blocks/control_unit/decisions.md": "# control_unit decisions\n\n- DEC-1 (2026-10-01): The decoder is one always_comb with every output defaulted first, then an opcode case. No ROM or microcode table.\n- DEC-2 (2026-10-04): FENCE is accepted and does nothing; its fm, rd and rs1 fields are ignored, so FENCE.TSO decodes as legal too.\n- DEC-3 (2026-10-08): Anything not exactly RV32I sets illegal, including reserved funct3 for branches, loads, stores and JALR. Nothing falls through to a silent NOP. Recorded in [adr/0005](../../../docs/adr/0005-control_unit-strict-decode.md).\n- DEC-4 (2026-10-15): A final override block clears all state-changing controls when illegal is set, so individual arms do not need to remember to do it. Recorded in [adr/0005](../../../docs/adr/0005-control_unit-strict-decode.md).\n- DEC-5 (2026-10-19): Unknown instr[1:0] values are not checked separately because every legal opcode constant already ends in 11.\n- DEC-6 (2026-10-30): Don't-care outputs such as wb_sel for stores are left at their defaults and not set to 'x, trading a few LUTs for X-free simulation.\n- DEC-7 (2026-11-07): SYSTEM decoding compares only funct12, to keep the term small; rd and rs1 are ignored for ECALL and EBREAK.\n- DEC-8 (2026-11-14): Supersedes DEC-7 after control_unit/RTL-3: ECALL and EBREAK now require rd = 0, rs1 = 0 and funct3 = 0, matching the encoding exactly.\n- DEC-9 (2026-11-20): alu_op is derived from funct3 by a shared funct3_op wire used by both OP and OP_IMM, with the SUB and SRA overrides applied per arm.\n- DEC-10 (2026-11-27): illegal does not clear ecall or ebreak; those two are only ever set from an exact match, and core's priority chain orders illegal above them anyway.\n- DEC-11 (2026-12-03): imm_type defaults to IMM_I for every opcode that ignores the immediate. imm_gen/DEC-4 depends on this never being an out-of-range code.\n- DEC-12 (2026-12-12): One-hot alu_op was tried to thin the ALU result mux and dropped: it changes a shared package type for a gain of 0.05 ns. Binary encoding stays.\n",
+"docs/blocks/control_unit/issues.md": "# control_unit issues\n\n- RTL-1 [fixed] (2026-10-09): SRAI decoded as SRLI because funct7 was compared before alu_op was overridden.\n- RTL-2 [fixed] (2026-10-17): SLLI with shamt[5] = 1 was accepted. funct7 must be exactly 0000000.\n- RTL-3 [fixed] (2026-11-12): Encoding 0x000000F3 (ECALL with rd = x1) was treated as ECALL and halted with cause 11 instead of 2. Found by riscv fuzz run 20261112T191500Z-gate2-core-0c5e.\n- VERIF-1 [fixed] (2026-11-16): Illegal-encoding test only tried whole bad opcodes, none with a valid opcode and bad funct7.\n- SPEC-1 [fixed] (2026-11-21): Spec was silent on FENCE.I; it is now listed as illegal (no Zifencei).\n- RTL-4 [open] (2026-12-01): funct7 is compared four separate times; the decode cone reaches 190 cells against a 260 budget and grows with each fix.\n- VERIF-2 [wontfix] (2026-12-08): Exhaustive opcode x funct3 x funct7 sweep takes 11 minutes and is skipped in gate1, so gate1 does not actually prove decode completeness.\n- PD-1 [open] (2026-12-12): illegal fans out to 9 sinks in core and is the latest-arriving term into commit (core/PD-2).\n- VERIF-3 [fixed] (2026-12-13): Assertion on reg_write low during illegal was vacuous: the antecedent never fired in 20261213T071000Z-formal-control_unit-e210.\n- RTL-5 [wontfix] (2026-12-15): Yosys reports wb_sel as partially constant for stores; harmless, kept for control_unit/DEC-6.\n- SPEC-2 [open] (2026-12-19): Contract does not state the value of imm_type when illegal = 1, although imm_gen still receives it.\n",
+"docs/blocks/control_unit/metrics.json": "{\n  \"cells\": 190,\n  \"max_path_ns\": 3.4,\n  \"line_coverage\": 0.98,\n  \"run_id\": \"20261215T120500Z-gate2-control_unit-c3f8\"\n}\n",
+"docs/blocks/core/decisions.md": "# core decisions\n\n- DEC-1 (2026-10-01): One instruction per cycle with all architectural state updating on the same rising edge. No pipeline in phase 1.\n- DEC-2 (2026-10-03): Instruction and data memories live outside the core so that synthesis numbers describe the processor alone.\n- DEC-3 (2026-10-05): An exception halts the machine and freezes trap_cause, trap_pc and trap_tval until reset; there are no CSRs and no trap vector.\n- DEC-4 (2026-10-10): Traps are collected in a single priority chain in core, not scattered in the blocks that detect them.\n- DEC-5 (2026-10-12): A single commit signal, not halted and not exception, qualifies the PC enable, the register write and dmem_we.\n- DEC-6 (2026-10-18): The reference clock for core PD runs is 20 ns; block runs use 8 ns so that the parts leave room when composed. See adr/0004.\n- DEC-7 (2026-10-22): dmem_re is just mem_read; holding it high while halted is harmless because the memory has no read side effects.\n- DEC-8 (2026-10-26): Fault detection for unmapped addresses belongs to the SoC: imem_fault and dmem_fault are inputs and the core owns only the cause codes.\n- DEC-9 (2026-11-02): Supersedes DEC-7: the LED register read is about to gain side effects in the SoC, so dmem_re is now gated with !halted.\n- DEC-10 (2026-11-09): trap_tval for ECALL is zero and for EBREAK is the PC.\n- DEC-11 (2026-11-10): Cause numbers follow mcause, so ECALL reports 11 and not 8, since the core only ever runs in machine mode.\n- DEC-12 (2026-11-14): Priority order is fetch fault, illegal, ECALL, EBREAK, target misaligned, load misaligned, load fault, store misaligned, store fault.\n- DEC-13 (2026-11-18): RESET_VECTOR is a parameter passed down to the program counter; no runtime boot address port.\n- DEC-14 (2026-11-22): The operand muxes for the ALU stay in core rather than moving into alu, so that the alu contract stays a plain two-operand one.\n- DEC-15 (2026-11-28): Synthesis of core keeps hierarchy so per-block cell counts stay comparable with the block budgets.\n- DEC-16 (2026-12-02): Amends DEC-15: hierarchy is flattened for timing runs, since kept boundaries hid 0.9 ns of optimisation across alu and lsu; hierarchy is kept only for area reports.\n- DEC-17 (2026-12-05): The writeback mux takes three inputs: alu_result, load_data and pc_plus4. LUI is folded into the ALU path as zero plus imm.\n- DEC-18 (2026-12-08): Core PD target is tightened to 16 ns to force work on the load path before phase 2.\n- DEC-19 (2026-12-11): Reverses DEC-18: 16 ns was unreachable without a pipeline and runs kept burning on knob changes; the target is 20 ns again.\n- DEC-20 (2026-12-16): Gate 3 for core runs the full program suite against the golden UART trace and also checks that halted rises on the same cycle as the reference.\n",
+"docs/blocks/core/issues.md": "# core issues\n\n- RTL-1 [fixed] (2026-10-13): A faulting store still wrote memory: dmem_we used mem_write without commit. Store to 0x0001_1000 corrupted 0x0001_0000.\n- RTL-2 [fixed] (2026-10-19): trap_pc captured next_pc instead of pc, off by 4 on every trap.\n- VERIF-1 [fixed] (2026-10-28): Golden UART compare ignored trailing bytes, so a truncated output passed.\n- RTL-3 [fixed] (2026-11-03): dmem_re stayed high after halt and drained the LED status register on every cycle.\n- SPEC-1 [fixed] (2026-11-15): Priority between a misaligned and an unmapped load was unspecified; misaligned now wins.\n- VERIF-2 [fixed] (2026-11-19): imem_fault was tied to 0 in the core testbench so cause 1 was never exercised.\n- PD-1 [open] (2026-11-30): Critical path is imem to regfile read, ALU, data memory, load extend, writeback: 19.6 ns of 20, run 20261130T201500Z-pd-core-f7a3.\n- PD-2 [open] (2026-12-12): commit to the register file write enable misses hold by 0.04 ns in the flattened run.\n- RTL-4 [wontfix] (2026-12-02): halted gates dmem_re but not imem_addr; fetch continues to toggle after a trap.\n- VERIF-3 [fixed] (2026-12-09): No test traps and then asserts reset to confirm halted clears and execution restarts at RESET_VECTOR.\n- VERIF-4 [fixed] (2026-12-13): Gate 3 passed although halted rose one cycle late, because only UART bytes were compared (run 20261213T180000Z-gate3-core-2c9b).\n- SPEC-2 [open] (2026-12-14): Spec says trap_tval is the instruction for illegal encodings but says nothing when the fetch itself faulted and is also illegal.\n- RTL-5 [fixed] (2026-11-12): Core inherited the lax SYSTEM decode: ecall set for 0x000000F3, halting with cause 11 (control_unit/RTL-3).\n- PD-3 [open] (2026-12-18): Flattening makes per-block slack attribution impossible from the timing report.\n- VERIF-5 [open] (2026-12-19): Cycle count on rv32i_full is 1843 against 1843 reference but no gate compares it.\n- RTL-6 [open] (2026-12-20): wb_data mux default also covers the unused wb_sel code 3, silently writing alu_result.\n- PD-4 [wontfix] (2026-12-20): Request to add a false path through dmem_fault was refused; it is a real path into commit.\n",
+"docs/blocks/core/metrics.json": "{\n  \"cells\": 3586,\n  \"wns_ns\": 0.4,\n  \"clock_period_ns\": 20.0,\n  \"cycles_rv32i_full\": 1843,\n  \"run_id\": \"20261220T193000Z-pd-core-e902\"\n}\n",
+"docs/blocks/imm_gen/decisions.md": "# imm_gen decisions\n\n- DEC-1 (2026-10-03): The immediate is a five-way mux of rewired instruction bits. There is no adder and no shifter in this block.\n- DEC-2 (2026-10-10): Sign extension always copies instr[31]; each format replicates it itself instead of a shared sign wire being passed around.\n- DEC-3 (2026-10-25): The format select comes from control_unit as imm_type_e; imm_gen does not look at the opcode on its own.\n- DEC-4 (2026-11-09): Unreachable imm_type codes 5 to 7 return zero. A don't-care would save about 12 cells but made the public testbench print unknowns.\n- DEC-5 (2026-12-05): Amends DEC-1: the I and S arms now share the upper 20 bits through one wire because the synthesis netlist had duplicated that fanout buffer tree.\n",
+"docs/blocks/imm_gen/issues.md": "# imm_gen issues\n\n- RTL-1 [fixed] (2026-10-14): B immediate had instr[7] and instr[8] swapped in position; BEQ with offset +2048 jumped to +16.\n- VERIF-1 [fixed] (2026-11-11): Reference model sign-extended U-type from instr[31] twice and masked the RTL; rewritten from the ISA table.\n- PD-1 [open] (2026-12-04): imm[31:20] has fanout 14 from instr[31]; the placer splits it and adds 0.6 ns in run 20261204T160000Z-pd-imm_gen-2a19.\n- VERIF-2 [fixed] (2026-12-17): No check that imm[0] is 0 for J-type when instr[20] is 1.\n",
+"docs/blocks/imm_gen/metrics.json": "{\n  \"cells\": 74,\n  \"max_path_ns\": 1.8,\n  \"mutation_score\": 1.0,\n  \"run_id\": \"20261217T083000Z-gate2-imm_gen-91bd\"\n}\n",
+"docs/blocks/lsu/decisions.md": "# lsu decisions\n\n- DEC-1 (2026-10-02): The unit is purely combinational byte steering between core and a 32-bit memory; it holds no state and has no clock.\n- DEC-2 (2026-10-04): Lanes are little-endian: the byte at address A lives in lane A[1:0] of word A[31:2].\n- DEC-3 (2026-10-06): Store data is replicated into every candidate lane and the strobe alone decides what is written, which avoids a store-side shifter.\n- DEC-4 (2026-10-09): Misaligned halfword and word accesses are split into two bus transactions so software never sees an alignment trap.\n- DEC-5 (2026-10-12): Load extraction shifts the whole read word right by 0, 8, 16 or 24 and then extends, instead of one mux per destination byte.\n- DEC-6 (2026-10-16): Supersedes DEC-4. A single-cycle core cannot issue two transactions, so misaligned accesses now raise load_misaligned or store_misaligned and nothing reaches memory; see adr/0002.\n- DEC-7 (2026-10-21): wstrb is forced to 0000 when mem_write is low, as the last assignment in the store block.\n- DEC-8 (2026-10-27): The alignment check keys on funct3[1:0] only, so signed and unsigned variants share one rule. Reserved funct3 values are stopped upstream by control_unit/DEC-3.\n- DEC-9 (2026-11-01): load_data for the default funct3 arm passes mem_rdata unshifted, because an aligned word load always has offset 00.\n- DEC-10 (2026-11-03): The misaligned flags are not used to mask wstrb inside lsu; core gates the write through commit, one gate in one place (core/DEC-5).\n- DEC-11 (2026-11-08): Data address faults are not detected here. The SoC decoder raises dmem_fault and core reports it (core/DEC-8).\n- DEC-12 (2026-11-13): Sign extension is written as four explicit concatenations. A shared extend bit computed from funct3[2] was rejected as harder to review for no area gain.\n- DEC-13 (2026-11-18): Amends DEC-10: lsu now also zeroes wstrb when store_misaligned is set, because a formal check on the block alone could not see core's gating (lsu/VERIF-3).\n- DEC-14 (2026-11-24): The block-level testbench drives offset exhaustively for every size; random addresses alone hit offset 3 too rarely to matter.\n- DEC-15 (2026-11-29): Reverses DEC-13: masking inside lsu put the alignment compare in series with the strobe and cost 0.35 ns on dmem_wstrb (lsu/PD-2). The mask is removed and formal assumes core's commit gating instead.\n- DEC-16 (2026-12-02): load_data is left unconditionally driven when mem_read is low; the writeback mux in core ignores it, so no zeroing is needed.\n- DEC-17 (2026-12-06): The shifter is coded as a two-level mux on offset[1] then offset[0] rather than the >> operator, saving 22 cells.\n- DEC-18 (2026-12-09): Supersedes DEC-17 because Yosys 0.46 produced the same netlist for >> after abc, and the hand mux hid a swapped byte (lsu/RTL-7).\n- DEC-19 (2026-12-14): FENCE needs nothing from this unit and no flush or ready port will be added while memory reads stay combinational.\n- DEC-20 (2026-12-17): PD runs for lsu use 8.0 ns with input delay 2.0 ns on addr, to stand in for the ALU that precedes it in core.\n",
+"docs/blocks/lsu/issues.md": "# lsu issues\n\n- RTL-1 [fixed] (2026-10-07): SH at offset 2 wrote lanes 1 and 2: the strobe was shifted by offset[1] instead of the 2-bit offset.\n- RTL-2 [fixed] (2026-10-15): LB from offset 3 returned the byte from offset 1 because shift amount was {offset, 2'b00}.\n- VERIF-1 [fixed] (2026-10-23): Testbench compared load_data for stores and failed spuriously at cycle 14.\n- RTL-3 [fixed] (2026-10-30): LHU sign-extended when mem_rdata[15] was 1; funct3 101 fell into the F3_H arm.\n- VERIF-2 [fixed] (2026-11-04): wstrb assertion sampled one cycle late and passed with strobes high on a load.\n- VERIF-3 [fixed] (2026-11-17): Formal property !(store_misaligned && wstrb != 0) failed at step 1 with addr = 0x0001_0002, funct3 = 010, run 20261117T100500Z-formal-lsu-8b31. The block alone had no gating.\n- PD-1 [fixed] (2026-11-22): Input-to-output path addr[0] to load_data[31] missed 8 ns by 0.2 ns before the default input delay was corrected.\n- RTL-4 [wontfix] (2026-11-23): Lint: funct3[2] unused in the store path. Correct by construction.\n- PD-2 [fixed] (2026-11-28): dmem_wstrb arrived 0.35 ns after dmem_wdata once alignment masking was in series; run 20261128T152000Z-pd-core-5d40.\n- RTL-5 [open] (2026-12-01): wstrb of 4'b0011 << offset would spill to 0110 for offset 1; only the core's trap keeps it harmless.\n- SPEC-1 [open] (2026-12-04): Spec does not define load_data for reserved funct3 011, 110 and 111; RTL currently returns the raw word.\n- VERIF-4 [fixed] (2026-12-07): Byte-store test never writes two adjacent bytes back to back, so lane retention in data memory is unproven.\n- RTL-6 [fixed] (2026-12-07): mem_wdata for SB replicated store_data[15:8] in lane 1 after a refactor.\n- RTL-7 [fixed] (2026-12-09): The hand-written two-level load mux swapped bytes 1 and 2 at offset 1: LBU returned 0xCD where 0xAB was expected, run 20261209T084500Z-gate1-lsu-3fa1.\n- PD-3 [wontfix] (2026-12-12): load_data[31:8] sign fill has fanout 24 from one net and is the second worst path at 7.4 ns.\n- VERIF-5 [open] (2026-12-16): Mutant that drops !mem_write from the wstrb override survives the public tests.\n- RTL-8 [open] (2026-12-19): store_misaligned is computed for funct3 values with bit 2 set as well; harmless but the cover report flags it unreachable.\n",
+"docs/blocks/lsu/metrics.json": "{\n  \"cells\": 287,\n  \"max_path_ns\": 7.4,\n  \"mutation_score\": 0.89,\n  \"run_id\": \"20261219T140000Z-gate2-lsu-a61c\"\n}\n",
+"docs/blocks/next_pc/decisions.md": "# next_pc decisions\n\n- DEC-1 (2026-10-03): Two adders, pc+4 and pc+imm, run in parallel and two muxes pick; the JALR sum is taken from the ALU rather than built here.\n- DEC-2 (2026-10-07): pc_plus4 is exported so that JAL and JALR link values need no third adder in core.\n- DEC-3 (2026-10-13): Bit 0 of a JALR result is cleared here, at the target mux, not inside the ALU.\n- DEC-4 (2026-10-24): Alignment of every computed target is checked, whether or not the instruction redirects, to keep target_misaligned off the taken path.\n- DEC-5 (2026-11-05): Supersedes DEC-4: an untaken branch with a misaligned offset must not trap, so the flag is now ANDed with redirect (next_pc/RTL-2). Recorded in [adr/0006](../../../docs/adr/0006-next_pc-misaligned-on-jump.md).\n- DEC-6 (2026-11-17): target doubles as the trap value port, so core does not recompute the faulting address.\n- DEC-7 (2026-11-30): A carry-select version of the pc+imm adder was measured and rejected, FPGA carry chains beat it at 32 bits.\n- DEC-8 (2026-12-11): redirect is jal OR jalr OR branch_taken with no priority encoding; control_unit guarantees at most one of branch, jal and jalr.\n",
+"docs/blocks/next_pc/issues.md": "# next_pc issues\n\n- RTL-1 [fixed] (2026-10-16): JALR cleared bit 0 of pc+imm instead of the ALU sum, so jalr ra, 1(t0) trapped.\n- RTL-2 [fixed] (2026-11-04): An untaken BNE with offset 6 raised cause 0 at pc 0x0000_0044 although execution should fall through.\n- VERIF-1 [fixed] (2026-11-06): No test for a taken backward branch crossing address zero; wraparound is now checked.\n- VERIF-2 [open] (2026-12-10): Formal proof that next_pc[1:0] = 0 whenever target_misaligned = 0 needs an assumption that pc is aligned, which nothing currently asserts.\n- PD-1 [open] (2026-12-14): pc+imm carry chain followed by the redirect mux is 6.2 ns; branch_taken arrives last and dominates in core.\n- SPEC-1 [open] (2026-12-18): Is target meaningful when redirect is 0? Contract calls it redirect target but it shows pc+imm.\n- RTL-3 [wontfix] (2026-12-19): Width warning on pc + 32'd4 overflow; wraparound is the intended behaviour.\n",
+"docs/blocks/next_pc/metrics.json": "{\n  \"cells\": 228,\n  \"max_path_ns\": 6.2,\n  \"mutation_score\": 0.95,\n  \"run_id\": \"20261219T151500Z-gate2-next_pc-4d2e\"\n}\n",
+"docs/blocks/regfile/decisions.md": "# regfile decisions\n\n- DEC-1 (2026-10-02): Thirty-two entry array with two combinational read ports and one clocked write port, written so Vivado can map it to LUT RAM.\n- DEC-2 (2026-10-05): The registers have a synchronous reset that clears all 32 entries, to make simulation and hardware start identically.\n- DEC-3 (2026-10-12): Supersedes DEC-2: the reset forced 1024 flip-flops and no LUT RAM inference. The reset is gone and an initial block zeroes the array instead (adr/0003).\n- DEC-4 (2026-10-14): x0 is protected twice: writes to address 0 are dropped and reads of address 0 return zero from a mux.\n- DEC-5 (2026-10-23): No write-first bypass. A single-cycle core needs the old value during the writing instruction, for example in addi x5, x5, 1.\n- DEC-6 (2026-11-02): we arrives already qualified by commit from core; the file has no knowledge of traps (core/DEC-5).\n- DEC-7 (2026-11-15): For ASIC-style synthesis runs the array is allowed to become flops; we budget max_cells for that case and do not instantiate a memory macro.\n- DEC-8 (2026-11-26): Amends DEC-4: the write-side x0 check was dropped to save the 5-bit comparator, relying on the read mux alone.\n- DEC-9 (2026-12-07): Reverses DEC-8. With writes to entry 0 allowed, a gate-level sim read an unknown after reset release through a mis-decoded address, so the write guard is back.\n- DEC-10 (2026-12-15): Read address decode is left to the tool; a hand-banked 4x8 structure gave worse slack on both ports.\n",
+"docs/blocks/regfile/issues.md": "# regfile issues\n\n- PD-1 [fixed] (2026-10-11): Synthesis reported 1024 FDRE and zero RAM32M; run 20261011T130000Z-gate0-regfile-61aa.\n- VERIF-1 [fixed] (2026-10-20): Testbench expected the new value in the write cycle and failed on addi x5, x5, 1.\n- RTL-1 [fixed] (2026-12-06): Gate-level sim showed rs1_data = X for x0-adjacent reads after a write with rd_addr = 0, cycle 3 of 20261206T220000Z-gate2-regfile-b0d4.\n- VERIF-2 [fixed] (2026-12-08): No directed test writes x31 then reads it on both ports in the same cycle.\n- RTL-2 [wontfix] (2026-12-09): Lint flags the initial block as non-synthesizable; Vivado honours it and ASIC is out of scope for this phase.\n- SPEC-1 [open] (2026-12-11): Spec promises registers read zero after reset, but reset does not reach the file. Text or RTL must change; needs a human signature.\n- PD-2 [open] (2026-12-15): Read mux of the flop implementation is 1410 cells, 88 percent of the 1600 budget.\n- VERIF-3 [open] (2026-12-17): Formal equivalence to the reference model is inconclusive at depth 20 because array state is unconstrained.\n- RTL-3 [open] (2026-12-20): rs2_data path is 0.3 ns slower than rs1_data with identical source; unexplained.\n",
+"docs/blocks/regfile/metrics.json": "{\n  \"cells\": 1410,\n  \"ff_count\": 1024,\n  \"max_path_ns\": 4.7,\n  \"run_id\": \"20261220T070000Z-gate1-regfile-58c3\"\n}\n",
+"memory/pd.md": "# pd memory\n\n- Block-level timing needs input delays that stand in for the upstream logic, or slack is fiction.\n- A clean leaf block says nothing about the composed path; only a top run counts.\n- Flatten for timing, keep hierarchy for area reports, and say which one a number came from.\n- Comparator trees should not be shared through input muxes; the mux costs more than the carry chain.\n- FPGA carry chains beat hand-written adder architectures at 32 bits.\n- High-fanout sign-extension nets get split by the placer; check them when routing dominates.\n- Before touching any knob, write whether this is an RTL, arch or knob problem.\n- A target nobody can meet wastes runs; fix the target or the architecture, not the seed.\n- Hold failures in flattened netlists often sit on very short control paths such as write enables.\n- Recheck area and hold after any setup fix.\n- Do not add false paths to real functional paths to make a report green.\n- LUT RAM read muxes are cheap; flop-based 32:1 muxes dominate area.\n- Place-and-route numbers move a few percent between runs; compare three before claiming a gain.\n- Report the worst path by its endpoints and the run id, not by percentage alone.\n- Late-arriving flags that gate writes should be merged in one place.\n- Asynchronous memory reads make the load path the critical path in any single-cycle core.\n- Identical source with different delay on two ports usually means placement, so try another seed before editing.\n- Constraint changes are spec changes; they need a human signature.\n- Keep the best run's artefacts before starting an experiment.\n- A decode flag with many sinks deserves a fanout look before an RTL rewrite.\n- Utilisation above 85 percent of a cell budget should be raised early.\n- Never compare block delays taken at different clock periods.\n- Routing share above half usually means placement spread, not logic depth.\n- Log the tool version with every timing claim.\n- Check the input delay file was actually read; a silent default hides misses.\n",
+"memory/rtl.md": "# rtl memory\n\n- Default every output at the top of an always_comb before the case, or a new arm will infer a latch.\n- In decoder-style blocks, compare every defined field; partial matches come back as trap bugs.\n- Put the illegal-instruction override after the case so no arm can bypass it.\n- A $signed cast is silently lost when the expression is mixed with unsigned operands in a ternary.\n- Cast both sides of a signed compare; casting one side gives an unsigned compare.\n- Shift amounts on 32-bit data must be exactly five bits wide, take the slice explicitly.\n- In byte-lane logic, write the shift amount as {offset, 3'b000} and have a reviewer count the bits.\n- Do not hand-build muxes or adders to save cells until a synth run shows the operator version is worse.\n- Replicating store data across lanes is cheaper than shifting it; let the strobes select.\n- Masking a strobe with a late flag puts that flag in series with the write path; gate once, at commit.\n- Combinational leaf blocks take no clk or reset ports, even if a testbench would find one convenient.\n- Any signal with a side effect (write, pop, clear-on-read) must be qualified by commit, including read enables.\n- Register files: a reset port stops LUT RAM inference.\n- Keep the zero register safe on both the write and the read side.\n- Never add a write-through bypass to a single-cycle register file.\n- In PC logic, qualify alignment flags with the redirect condition.\n- Clear the low bit of an indirect jump target at the target mux so there is one place to look.\n- In immediate builders, check each format bit by bit against the ISA table, B and J are where swaps happen.\n- Unused enum codes should drive a defined value, not x, when the output feeds an address.\n- Width-extend constants explicitly; lint noise hides the one real truncation.\n- Trap capture registers take the current pc, never the next one.\n- Keep all cause codes and field encodings in the package, not as literals in modules.\n- One priority chain for exceptions is easier to verify than flags OR'd in several places.\n- A change to a shared package type is a change to every block; raise it in decisions before editing.\n- Write rtl so that the block can be proven alone, or state the assumption about the parent in the ledger.\n- Run lint before sim; half of sim failures are width warnings you skipped.\n",
+"memory/synth.md": "# synth memory\n\n- Let Yosys infer adders and shifters first; manual structures rarely survive abc anyway.\n- Cell counts can wander between runs of identical source, so budgets need margin.\n- A reset on a memory array turns it into flip-flops.\n- Read the FDRE and RAM32M lines of the report after any storage change.\n- Hand-written mux trees can hide wiring mistakes while giving the same netlist.\n- Unreachable case arms still cost cells unless left as don't-care.\n- Don't-care assignments save area but spread unknowns into simulation; choose per signal.\n- One-hot encodings only pay off when the decoded mux is actually on the critical path.\n- Kept hierarchy blocks cross-boundary optimisation; expect slower timing than flat.\n- Count cells per block with hierarchy kept, or budgets cannot be checked.\n- Duplicate fanout trees are a sign to name the shared wire in RTL.\n- Initial blocks are honoured by FPGA synthesis and ignored for ASIC.\n- Comparators written as < and == map to carry logic; XOR reductions may not.\n- Check for inferred latches in the log before reading area.\n- Treat multiple-driver warnings as errors.\n- Pin the tool version; a minor upgrade changes counts.\n- Area rechecks apply to timing fixes too.\n- Decoder cones grow with every strictness fix; track the trend, not one number.\n- Sharing one comparator between signed and unsigned modes usually adds a mux on the input side.\n- Removing a small guard comparator is not worth it if correctness then rests on one mux.\n- Do not trim a 5-bit compare to save cells without a gate-level sim.\n- Purely wiring blocks should report near zero logic; a jump means something was inferred.\n- Grep the synth log for removed signals; a trimmed output often means a disconnected port.\n- Constant propagation can delete a whole feature when an input is tied off at the top.\n- Keep package enums binary unless a measurement says otherwise.\n",
+"memory/verif.md": "# verif memory\n\n- Drive every address offset for every access size by enumeration, random draws miss corners.\n- Sweep reserved funct3 and funct7 values with a valid opcode, not only garbage opcodes.\n- A passing assertion is worthless until a cover shows its antecedent fired.\n- For combinational blocks, sample after a delta, not after a clock edge that does not exist.\n- Reference models must be written from the spec, never transcribed from the RTL.\n- Python shifts and compares are unsigned or unbounded; mask and sign-convert by hand in scoreboards.\n- Do not compare outputs the contract leaves as don't-care for that operation.\n- Golden output compares must check length as well as content.\n- Matching text output does not prove matching timing; compare the halt cycle too.\n- Tie-offs in a testbench silently delete whole features from coverage; list them in issues.md.\n- For register files, expect the old value during the write cycle.\n- Always include address zero and all-ones operands for comparators.\n- Comparator benches need the pair 0x8000_0000 and 1 to separate signed from unsigned.\n- Check the qualifying input low with otherwise-true operands, or the gating is untested.\n- Back-to-back partial writes to one word are the only way to show untouched lanes survive.\n- Formal on an array needs initial-state assumptions or it returns inconclusive.\n- State assumptions about the parent block as assume statements with a matching assert in the parent.\n- Surviving mutants go into issues.md with the arm they live in, not just a score.\n- Long exhaustive sweeps belong in gate2; say plainly when gate1 skips them.\n- After a trap test, reset and run one instruction to prove the machine recovers.\n- Unconstrained pc in a PC-logic proof produces counterexamples no program can reach.\n- Seed every random test and print the seed in the digest.\n- Gate-level sim finds unknowns that RTL sim hides behind initial blocks.\n- When a check fails at cycle 0, suspect reset sequencing in the bench first.\n- An exit code of 3 is not a pass; never report inconclusive as verified.\n"
+},
+"questions": [
+{
+"id": "Q01",
+"role": "rtl",
+"blk": "alu",
+"q": "Reading around alu/DEC-4: If someone requests a left shift by 40, what distance does my shifter really use, and which bits of the operand feed it?",
+"answer": [
+"b[4:0]"
+]
+},
+{
+"id": "Q02",
+"role": "pd",
+"blk": "imm_gen",
+"q": "What is making the placer struggle on the upper bits of my output, and how much delay does it add?",
+"answer": [
+"fanout 14",
+"0.6 ns"
+]
+},
+{
+"id": "Q03",
+"role": "verif",
+"blk": "regfile",
+"q": "Why can't the equivalence proof against the golden model finish for the register array?",
+"answer": [
+"array state is unconstrained"
+]
+},
+{
+"id": "Q04",
+"role": "triage",
+"blk": "lsu",
+"q": "Not the offset-3 load bug in lsu/RTL-2: We once saw a halfword store at offset two hit the wrong byte enables. What was the cause?",
+"answer": [
+"offset[1]"
+]
+},
+{
+"id": "Q05",
+"role": "rtl",
+"blk": "control_unit",
+"q": "Do the fm and register fields matter when we see a memory ordering instruction?",
+"answer": [
+"FENCE.TSO"
+]
+},
+{
+"id": "Q06",
+"role": "verif",
+"blk": "branch_unit",
+"q": "Which cover goal is still stuck without a verdict, and at what bound?",
+"answer": [
+"depth 1"
+]
+},
+{
+"id": "Q07",
+"role": "synth",
+"blk": "alu",
+"q": "How far does my cell count swing from one synthesis to the next with untouched sources?",
+"answer": [
+"between 781 and 846"
+]
+},
+{
+"id": "Q08",
+"role": "arch",
+"blk": "core",
+"q": "Can software or a top-level pin choose where execution starts at runtime?",
+"answer": [
+"no runtime boot address port"
+]
+},
+{
+"id": "Q09",
+"role": "pd",
+"blk": "lsu",
+"q": "Following lsu/PD-1: What period and arrival assumption should I use when timing the byte-lane block on its own?",
+"answer": [
+"8.0 ns",
+"2.0 ns"
+]
+},
+{
+"id": "Q10",
+"role": "verif",
+"blk": "next_pc",
+"q": "To prove the next fetch address is always word aligned, what premise are we missing?",
+"answer": [
+"pc is aligned"
+]
+},
+{
+"id": "Q11",
+"role": "rtl",
+"blk": "lsu",
+"q": "A word load arrives at an address ending in 2. Should the unit break it into two memory accesses?",
+"answer": [
+"nothing reaches memory"
+]
+},
+{
+"id": "Q12",
+"role": "rtl",
+"blk": "lsu",
+"q": "Should the write strobes be suppressed inside my block when the store address is badly aligned? I saw DEC-10 and something later about it.",
+"answer": [
+"The mask is removed"
+]
+},
+{
+"id": "Q13",
+"role": "synth",
+"blk": "lsu",
+"q": "For the load alignment shifter, do we want the explicit two-stage mux or the shift operator?",
+"answer": [
+"Supersedes DEC-17"
+]
+},
+{
+"id": "Q14",
+"role": "rtl",
+"blk": "branch_unit",
+"q": "Is it right to compute both magnitude comparisons from one wide subtraction?",
+"answer": [
+"two independent comparators"
+]
+},
+{
+"id": "Q15",
+"role": "rtl",
+"blk": "regfile",
+"q": "Can I strip the address-zero check from the write port, since reads already mux in zero?",
+"answer": [
+"the write guard is back"
+]
+},
+{
+"id": "Q16",
+"role": "arch",
+"blk": "regfile",
+"q": "Given branch_unit/RTL-2: Are all general registers cleared when the reset line is pulsed?",
+"answer": [
+"The reset is gone"
+]
+},
+{
+"id": "Q17",
+"role": "pd",
+"blk": "core",
+"q": "What clock period should the whole processor be closing right now?",
+"answer": [
+"20 ns again"
+]
+},
+{
+"id": "Q18",
+"role": "synth",
+"blk": "core",
+"q": "When I run for timing, should module boundaries be preserved in the netlist?",
+"answer": [
+"flattened for timing runs"
+]
+},
+{
+"id": "Q19",
+"role": "rtl",
+"blk": "control_unit",
+"q": "After core/DEC-18, How many fields must match before I treat an instruction as an environment call?",
+"answer": [
+"rd = 0, rs1 = 0"
+]
+},
+{
+"id": "Q20",
+"role": "triage",
+"blk": "core",
+"q": "A trapped core still shows a load enable request on the bus. Is that expected behaviour?",
+"answer": [
+"gated with !halted"
+]
+},
+{
+"id": "Q21",
+"role": "rtl",
+"blk": "core",
+"q": "If an unused operation code reaches the arithmetic block, can garbage end up on the data address bus?",
+"answer": [
+"32'h0"
+]
+},
+{
+"id": "Q22",
+"role": "rtl",
+"blk": "branch_unit",
+"q": "Who is responsible for trapping the two reserved comparison encodings?",
+"answer": [
+"reserved funct3 for branches"
+]
+},
+{
+"id": "Q23",
+"role": "verif",
+"blk": "core",
+"q": "Related to alu/RTL-1 perhaps: Has anyone noted a mutant around the strobe override slipping past the memory block's tests?",
+"answer": [
+"drops !mem_write"
+]
+},
+{
+"id": "Q24",
+"role": "arch",
+"blk": "imm_gen",
+"q": "The decoder owners: what format code do they emit for instructions that have no immediate?",
+"answer": [
+"defaults to IMM_I"
+]
+},
+{
+"id": "Q25",
+"role": "integrator",
+"blk": "next_pc",
+"q": "Does the top level already apply the no-commit qualification to the register write enable, or must the array handle traps?",
+"answer": [
+"already qualified by commit"
+]
+},
+{
+"id": "Q26",
+"role": "rtl",
+"blk": "alu",
+"q": "Where is the lowest bit of an indirect jump destination forced to zero; do I need to do that on my result?",
+"answer": [
+"at the target mux, not inside the ALU"
+]
+},
+{
+"id": "Q27",
+"role": "pd",
+"blk": "control_unit",
+"q": "At top level, which net misses hold on its way into the register array write port?",
+"answer": [
+"0.04 ns"
+]
+},
+{
+"id": "Q28",
+"role": "verif",
+"blk": "alu",
+"q": "Looking at core/PD-1: Did the integration bench ever compare only printed characters and miss a late stop?",
+"answer": [
+"halted rose one cycle late"
+]
+},
+{
+"id": "Q29",
+"role": "integrator",
+"blk": "core",
+"q": "Will the memory block ever need a ready or flush handshake for ordering instructions?",
+"answer": [
+"no flush or ready port"
+]
+},
+{
+"id": "Q30",
+"role": "triage",
+"blk": "core",
+"q": "A jalr with an odd immediate trapped in an early build. Which block's bug was that?",
+"answer": [
+"pc+imm instead of the ALU sum"
+]
+},
+{
+"id": "Q31",
+"role": "triage",
+"blk": "core",
+"q": "The halt we got on a system encoding with a nonzero destination: where did it originate and what rule changed because of it?",
+"answer": [
+"0x000000F3",
+"rd = 0, rs1 = 0"
+]
+},
+{
+"id": "Q32",
+"role": "arch",
+"blk": "lsu",
+"q": "If we reopen splitting unaligned accesses, which earlier choices and write-up would be undone?",
+"answer": [
+"cannot issue two transactions",
+"lsu stays stateless"
+]
+},
+{
+"id": "Q33",
+"role": "pd",
+"blk": "lsu",
+"q": "Besides lsu/DEC-7: What top-level timing symptom pushed us to take alignment gating out of the strobe path?",
+"answer": [
+"0.35 ns"
+]
+},
+{
+"id": "Q34",
+"role": "verif",
+"blk": "lsu",
+"q": "Which proof failure led us to add masking in the block, and what did we change afterwards?",
+"answer": [
+"0x0001_0002",
+"formal assumes core's commit gating"
+]
+},
+{
+"id": "Q35",
+"role": "rtl",
+"blk": "next_pc",
+"q": "An untaken branch trapped once. What design rule came out of it, and why does that rule drag the comparison result into the commit path?",
+"answer": [
+"offset 6",
+"into commit"
+]
+},
+{
+"id": "Q36",
+"role": "synth",
+"blk": "regfile",
+"q": "What did the all-registers reset cost us in primitives, and which decision and ADR followed?",
+"answer": [
+"1024 FDRE",
+"Drop the reset"
+]
+},
+{
+"id": "Q37",
+"role": "synth",
+"blk": "lsu",
+"q": "Separately from alu/PD-1: The hand-coded load mux: what bug did it hide and what did we decide as a result?",
+"answer": [
+"swapped bytes 1 and 2",
+"same netlist"
+]
+},
+{
+"id": "Q38",
+"role": "integrator",
+"blk": "alu",
+"q": "Which system-level path forced us to stop routing left shifts through the reversed funnel?",
+"answer": [
+"0.4 ns",
+"19.6 ns"
+]
+},
+{
+"id": "Q39",
+"role": "rtl",
+"blk": "imm_gen",
+"q": "If the decoder started emitting an undefined format code, what behaviour of mine and what assumption of theirs are involved?",
+"answer": [
+"out-of-range code",
+"return zero"
+]
+},
+{
+"id": "Q40",
+"role": "arch",
+"blk": "core",
+"q": "Starting from core/DEC-4: Which block-level slack assumptions depend on the split between top and leaf clock targets, and where is that reasoned out?",
+"answer": [
+"only a core pd run is"
+]
+},
+{
+"id": "Q41",
+"role": "integrator",
+"blk": "core",
+"q": "How wide is the trap reason output at the top level?",
+"answer": [
+"\"trap_cause\""
+]
+},
+{
+"id": "Q42",
+"role": "rtl",
+"blk": "core",
+"q": "What must the instruction and data memories guarantee about read latency?",
+"answer": [
+"combinationally in the address cycle"
+]
+},
+{
+"id": "Q43",
+"role": "verif",
+"blk": "lsu",
+"q": "What should the byte enables read during a load?",
+"answer": [
+"wstrb is 0000 whenever mem_write is 0"
+]
+},
+{
+"id": "Q44",
+"role": "integrator",
+"blk": "alu",
+"q": "What is the width of the operation select I have to drive into the arithmetic unit?",
+"answer": [
+"alu_op_e operation select"
+]
+},
+{
+"id": "Q45",
+"role": "verif",
+"blk": "regfile",
+"q": "In the cycle an entry is being written, what does a read port aimed at it return?",
+"answer": [
+"returns the old value"
+]
+},
+{
+"id": "Q46",
+"role": "rtl",
+"blk": "next_pc",
+"q": "Does the misalignment flag fire for an instruction that falls through?",
+"answer": [
+"only set when a redirect actually happens"
+]
+},
+{
+"id": "Q47",
+"role": "integrator",
+"blk": "control_unit",
+"q": "I know core/RTL-1: When an encoding is rejected, which control outputs are guaranteed low?",
+"answer": [
+"reg_write, mem_read, mem_write, branch, jal and jalr are 0"
+]
+},
+{
+"id": "Q48",
+"role": "verif",
+"blk": "branch_unit",
+"q": "What is the decision output when the instruction is not a branch?",
+"answer": [
+"forced to 0"
+]
+},
+{
+"id": "Q49",
+"role": "rtl",
+"blk": "imm_gen",
+"q": "For jump and branch offsets, what can I rely on for the least significant bit?",
+"answer": [
+"constant 0"
+]
+},
+{
+"id": "Q50",
+"role": "arch",
+"blk": "regfile",
+"q": "Which port resets the register array?",
+"answer": [
+"no reset port"
+]
+},
+{
+"id": "Q51",
+"role": "rtl",
+"blk": "lsu",
+"q": "I'm about to AND a late-arriving error bit into the byte enables. Any general advice?",
+"answer": [
+"gate once, at commit"
+]
+},
+{
+"id": "Q52",
+"role": "rtl",
+"blk": "alu",
+"q": "My signed comparison behaves like unsigned inside a conditional expression. Known trap?",
+"answer": [
+"silently lost"
+]
+},
+{
+"id": "Q53",
+"role": "verif",
+"blk": "control_unit",
+"q": "My property on the trap override passes. What should I confirm before trusting it?",
+"answer": [
+"antecedent fired"
+]
+},
+{
+"id": "Q54",
+"role": "verif",
+"blk": "branch_unit",
+"q": "Which operand values are best for telling the two kinds of less-than apart?",
+"answer": [
+"0x8000_0000 and 1"
+]
+},
+{
+"id": "Q55",
+"role": "pd",
+"blk": "core",
+"q": "Unrelated to lsu/PD-2: The report shows wiring delay larger than gate delay. What does that usually indicate?",
+"answer": [
+"placement spread"
+]
+},
+{
+"id": "Q56",
+"role": "pd",
+"blk": "lsu",
+"q": "Two outputs from the same code have different delays. Should I edit the source first?",
+"answer": [
+"try another seed"
+]
+},
+{
+"id": "Q57",
+"role": "synth",
+"blk": "regfile",
+"q": "What should I look at in the report after altering how storage is described?",
+"answer": [
+"FDRE and RAM32M"
+]
+},
+{
+"id": "Q58",
+"role": "synth",
+"blk": "control_unit",
+"q": "Is it worth re-encoding the operation select as one bit per op?",
+"answer": [
+"on the critical path"
+]
+},
+{
+"id": "Q59",
+"role": "verif",
+"blk": "core",
+"q": "The text output matches the reference exactly. Is that enough to sign off behaviour?",
+"answer": [
+"compare the halt cycle"
+]
+},
+{
+"id": "Q60",
+"role": "rtl",
+"blk": "core",
+"q": "A peripheral clears on read. What should qualify the read strobe?",
+"answer": [
+"qualified by commit"
+]
+}
+]
+}

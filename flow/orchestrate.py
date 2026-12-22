@@ -7,6 +7,8 @@ Usage: orchestrate.py next    [blk]                   show where each block stan
        orchestrate.py approve <blk> [--stage S] [--why W]  accept a result, or adopt work a person did by hand
        orchestrate.py reject  <blk> [--stage S] --why W   redo it; the reason goes into the block's issues
        orchestrate.py retry   <blk>                   allow more rounds after it got stuck
+       orchestrate.py take, share <blk>, sync         several people in one project: see team.py
+       orchestrate.py recheck [blk]                   run every check again that the project says has passed (GitHub does this)
 Settings, all optional, in designs/<blk>/flow.toml:
   owner = ["name"]           only these git users may run or approve (default: anyone)
   stop_after = "arch"        never go past this stage
@@ -41,8 +43,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dispatch  # noqa: E402
 import lessons  # noqa: E402
 import lock  # noqa: E402
+import team  # noqa: E402
 from common import (BUSY, ERROR, FAIL, INCONCLUSIVE, PASS, ROOT, RUNS, SKIPPED, TOOL, FlowError, agent_env, all_rtl, block_dir,  # noqa: E402
-                    constraints, held, main_guard, person, sha256, stoppable)
+                    constraints, held, main_guard, person, run_log, sha256, stoppable)
 from membank import Bank  # noqa: E402
 
 LOCKED = ["spec.md", "constraints.toml", "contract.json", "ref/*.py", "tb/public/*"]
@@ -69,6 +72,11 @@ MENU = """  make go BLK=x          carry on until a person is needed      make s
   make report BLK=x      sign-off page                         make new BLK=x SPEC=spec.md   another block"""
 
 
+TEAM_MENU = """
+  make share BLK=x       hand in your work and free the block   make sync            get what others shared
+  make take BLK=x        reserve a block (go does it for you)   ...WHY="reason"      take it over from someone"""
+
+
 class Stopped(Exception):
     """The person asked to stop at once."""
 
@@ -92,6 +100,12 @@ def settings(blk: str) -> dict:
     return cfg
 
 
+def is_adr(blk: str, name: str) -> bool:
+    """docs/adr/<name> is about this block; fifo must not claim fifo-async's."""
+    longer = [d.name for d in (ROOT / "designs").iterdir() if d.name.startswith(f"{blk}-")] if (ROOT / "designs").is_dir() else []
+    return bool(re.match(rf"\d+-{re.escape(blk)}-.*\.md$", name)) and not any(f"-{x}-" in name for x in longer)
+
+
 def matches(blk: str, patterns: list[str]) -> list[Path]:
     base, found = block_dir(blk), []
     for p in patterns:
@@ -100,9 +114,7 @@ def matches(blk: str, patterns: list[str]) -> list[Path]:
         if p == "rtl/*":  # with the RTL of the blocks inside: when one of those changes, this one is checked again
             found += [*base.glob(p), *all_rtl(blk)]
         elif p == "ADR":
-            longer = [d.name for d in base.parent.iterdir() if d.name.startswith(f"{blk}-")]  # fifo must not claim fifo-async's
-            found += [f for f in (ROOT / "docs" / "adr").glob(f"[0-9]*-{blk}-*.md")
-                      if not any(f"-{name}-" in f.name for name in longer)]
+            found += [f for f in (ROOT / "docs" / "adr").glob("*.md") if is_adr(blk, f.name)]
         else:
             found += base.glob(p)
     return sorted({f for f in found if f.is_file() and f.name != ".gitkeep"})
@@ -161,9 +173,8 @@ def over_budget(blk: str, cfg: dict) -> str:
 
 
 def tokens_used(blk: str) -> int:
-    path, total = RUNS / "runs.jsonl", 0
-    for line in path.read_text(encoding="utf-8").splitlines() if path.is_file() else []:
-        run = json.loads(line) if line.strip() else {}
+    total = 0
+    for run in run_log():
         if run.get("block") == blk:
             known = [run.get(k) for k in ("input_tokens", "cache_write_tokens", "output_tokens")]
             # a worker that reports nothing still counts for the prompt it was given
@@ -218,6 +229,8 @@ def survey(blk: str, cfg: dict, state: dict, seen: tuple = ()) -> dict[str, tupl
 
 
 def sign_note(blk: str) -> str:
+    if moved := lock.moved(blk) if unchanged(blk) else {}:
+        return f"{', '.join(moved)} changed its ports; does this block still fit? make review BLK={blk}"
     path = ROOT / "docs" / "blocks" / blk / "issues.md"
     count = len(re.findall(r"(?m)^- SPEC-\d+ \[open\]", path.read_text(encoding="utf-8"))) if path.is_file() else 0
     what = f"what changed since revision {lock.rev(blk)}" if lock.rev(blk) else "the contract"
@@ -225,6 +238,10 @@ def sign_note(blk: str) -> str:
 
 
 def signed(blk: str) -> bool:
+    return unchanged(blk) and not lock.moved(blk)
+
+
+def unchanged(blk: str) -> bool:
     entry = lock.load().get(blk)
     if not entry:
         return False
@@ -289,13 +306,13 @@ def run_role(role: str, blk: str) -> int:
     return child([sys.executable, str(TOOL / "flow" / "dispatch.py"), role, "--blk", blk])
 
 
-def run_gate(gate: str, blk: str) -> tuple[int, dict]:
+def run_gate(gate: str, blk: str, keep: bool = True) -> tuple[int, dict]:
     """(code, {check: code}). Goes through the digest, so a person sees the usual summary."""
     name, log = f"{gate.replace('G', 'gate')}-{blk}", RUNS / "gates.jsonl"
     read = lambda: [x for x in log.read_text(encoding="utf-8").splitlines() if x.strip()] if log.is_file() else []  # noqa: E731
     before = len(read())
     code = child([sys.executable, str(TOOL / "flow" / "digest.py"), name, "--", sys.executable,
-                  str(TOOL / "flow" / "gate.py"), gate, blk], AGENTFLOW_RECORD="1")
+                  str(TOOL / "flow" / "gate.py"), gate, blk], AGENTFLOW_RECORD="1" if keep else "")
     new = [g for g in map(json.loads, read()[before:]) if g["block"] == blk and g["gate"] == gate]
     # A gate that died before giving a verdict (a missing tool, a crash) says nothing about the design.
     return (code, new[-1]["checks"]) if new else (ERROR, {})
@@ -367,8 +384,8 @@ def step(blk: str, stage: str, state: dict) -> tuple[int, str]:
 
 
 def go(blk: str, upto: str | None, once: bool) -> int:
+    check_owner(blk)
     cfg = settings(blk)
-    check_owner(blk, cfg)
     import fcntl  # work runs in Linux; next, approve and reject work anywhere
     stoppable()
     busy = (RUNS / ".orchestrate.lock").open("a")
@@ -378,10 +395,15 @@ def go(blk: str, upto: str | None, once: bool) -> int:
         raise FlowError("another make go is running in this folder") from None
     STOP.unlink(missing_ok=True)
     while True:
+        if team.remote():
+            taken = team.elsewhere(blk)
+            if taken or not team.mine(blk):
+                raise FlowError(team.told(blk, taken) if taken else f"{blk} was let go of from this folder; make go takes it again")
+            take_in(blk)
         state = load(blk)
         stage, why = choose(blk, cfg, state, upto)
         if stage is None:
-            print(f"{blk}: {why}")
+            print(f"{blk}: {why}" + shared_later(blk))
             return FAIL if " is stuck" in why else PASS
         print(f"{blk}: running {stage}" + (f" ({why})" if why else ""), flush=True)
         # Marked first: if this process dies in any way, the next go knows this job is half done.
@@ -408,11 +430,38 @@ def go(blk: str, upto: str | None, once: bool) -> int:
 
 
 # ---------------------------------------------------------------- the person's side
-def check_owner(blk: str, cfg: dict) -> None:
-    if agent_env():
-        raise FlowError(BUSY)
+def is_owner(blk: str, cfg: dict) -> None:
     if cfg["owner"] and person() not in cfg["owner"]:
         raise FlowError(f"{blk} belongs to {', '.join(cfg['owner'])}; you are {person()}")
+
+
+def check_owner(blk: str) -> None:
+    """Before anything that changes a block. In a shared project this also gets the block and what others did on it,
+    so read the block's files after this, not before."""
+    if agent_env():
+        raise FlowError(BUSY)
+    is_owner(blk, settings(blk))
+    team.hold(blk)
+    is_owner(blk, settings(blk))  # the settings may just have come in
+
+
+def shared_later(blk: str) -> str:
+    return f"\nothers see this after: make share BLK={blk}" if team.remote() else ""
+
+
+def share(blk: str, message: str, keep: bool) -> int:
+    done = [s for s, (status, _) in survey(blk, settings(blk), load(blk)).items() if status == "done"]
+    return team.share(blk, f"{blk}: {' '.join(message.split()) or (f'work up to {done[-1]}' if done else 'first draft')}", keep)
+
+
+def take(blk: str, why: str) -> int:
+    if not team.remote():
+        raise FlowError("this project is not shared yet: make team")
+    if agent_env():
+        raise FlowError(BUSY)
+    is_owner(blk, settings(blk))
+    team.take(blk, why)
+    return PASS
 
 
 def waiting_stage(blk: str, stage: str | None) -> str:
@@ -427,8 +476,8 @@ def waiting_stage(blk: str, stage: str | None) -> str:
 
 
 def approve(blk: str, stage: str | None = None, why: str = "") -> int:
+    check_owner(blk)
     cfg, state = settings(blk), load(blk)
-    check_owner(blk, cfg)
     stage = waiting_stage(blk, stage)
     if person() == "unknown":
         raise FlowError("this is recorded under your name; set it first: git config --global user.name \"...\"")
@@ -443,7 +492,9 @@ def approve(blk: str, stage: str | None = None, why: str = "") -> int:
         others = [p.parent.name for p in sorted((ROOT / "designs").glob("*/constraints.toml"))
                   if blk in (d := constraints(p.parent.name).get("design", {})).get("neighbours", []) + d.get("children", [])]
         if before not in (None, ports()) and others:
-            print(f"its ports changed, and these blocks connect to it: {', '.join(others)}. Tell their owners.")
+            print(f"its ports changed, and these blocks connect to it: {', '.join(others)}. "
+                  "Each is asked whether it still fits; until then it does not count as signed" + (", once they have your work" if team.remote() else ""))
+        print(shared_later(blk).strip() or f"next: make go BLK={blk}")
         return code
     status, note = survey(blk, cfg, state)[stage]
     keep = status == "ready" and state.get(stage) and not state[stage].get("rejected") and STAGES[stage][3] and produced(blk, stage)
@@ -455,13 +506,13 @@ def approve(blk: str, stage: str | None = None, why: str = "") -> int:
     entry = {k: v for k, v in state.get(stage, {}).items() if k != "running"}
     record(blk, stage, entry | {"tries": 0, "inputs": inputs(blk, stage), "approved_by": person(), "rev": lock.rev(blk),
                                 "approved_at": datetime.date.today().isoformat()} | ({"why": " ".join(why.split())} if why.strip() else {}))
-    print(f"{blk}: {stage} accepted by {person()}")
+    print(f"{blk}: {stage} accepted by {person()}" + shared_later(blk))
     return PASS
 
 
 def reject(blk: str, stage: str | None, why: str) -> int:
+    check_owner(blk)
     cfg, state = settings(blk), load(blk)
-    check_owner(blk, cfg)
     stage = waiting_stage(blk, stage)
     if stage == "sign":
         stage = "spec"  # the contract is what they do not want to sign
@@ -515,35 +566,61 @@ def change(blk: str, spec: str, why: str) -> int:
         raise FlowError(f'give the new spec, the change in words, or both: make change BLK={blk} SPEC=new.md WHY="..."')
     if spec and new == old:
         raise FlowError(f"{spec} is the same as the current spec")
+    if team.remote() and team.elsewhere(blk):
+        is_owner(blk, settings(blk))
+        if person() == "unknown":
+            raise FlowError('this is recorded under your name; set it first: git config --global user.name "..."')
+        name = team.holder(blk)["by"]
+        team.ask(blk, why, new if spec else None)
+        print(f"{name} is working on {blk}, so the change is on its way to them: their make go takes it in after the current job, "
+              "or at once with make stop NOW=1 and make go")
+        return PASS
     if held(".orchestrate.lock") or held(".dispatch.lock"):
         busy = dispatch.active().get("block")
         if busy not in (None, blk):
             raise FlowError(f"an agent is working on {busy}; wait for it, or make stop, then change {blk}")
         stop(now=True)
         dispatch.recover()
-    check_owner(blk, settings(blk))
+    check_owner(blk)
     if person() == "unknown":
         raise FlowError('this is recorded under your name; set it first: git config --global user.name "..."')
+    record_change(blk, new if spec else None, why, person())
+    return PASS
+
+
+def take_in(blk: str) -> None:
+    """Changes others asked for while this folder had the block."""
+    for ask in team.asks(blk):
+        owners = settings(blk)["owner"]
+        if owners and ask["by"] not in owners:
+            print(f"{blk}: left alone, because {ask['by']} does not own it: {ask['why'] or 'a new spec'}")
+            continue
+        print(f"{blk}: {ask['by']} asked for a change on {ask['at']}")
+        record_change(blk, ask["text"], ask["why"], ask["by"], ask["id"])
+
+
+def record_change(blk: str, new: str | None, why: str, by: str, ask: str = "") -> None:
+    path = block_dir(blk) / "spec.md"
+    old = path.read_text(encoding="utf-8")
     log = ROOT / "docs" / "blocks" / blk / "changes.md"
     text = log.read_text(encoding="utf-8") if log.is_file() else f"# {blk} changes\n"
     last = max([int(n) for n in re.findall(r"^- CHG-(\d+)", text, re.M)], default=0)
-    cid = f"CHG-{last + 1}"
+    cid, with_spec = f"CHG-{last + 1}", new is not None
     today = datetime.date.today()
-    if spec:
+    if new is not None:
         lost = sorted(set(re.findall(r"^- (CHG-\d+)", old, re.M)) - set(re.findall(r"\bCHG-\d+\b", new)))
         if lost:
             print(f"note: the new spec does not mention {', '.join(lost)}, asked for earlier in words. Ask for it again if it still holds")
     else:
         new = old.rstrip("\n") + ("" if "\n## Changes\n" in old else "\n\n## Changes\nEach one overrides anything above that disagrees with it.") \
-            + f"\n- {cid} ({today}, {person()}): {why}\n"
+            + f"\n- {cid} ({today}, {by}): {why}\n"
     path.write_text(new, encoding="utf-8", newline="\n")
     log.parent.mkdir(parents=True, exist_ok=True)
-    log.write_text(f"{text.rstrip()}\n- {cid} [open] ({today}): {person()}: {why or 'new spec'}{f' (new spec from {Path(spec).name})' if spec and why else ''}\n",
+    log.write_text(f"{text.rstrip()}\n- {cid} [open] ({today}): {by}: {why or 'new spec'}{' (with a new spec)' if with_spec and why else ''}{f' (request {ask})' if ask else ''}\n",
                    encoding="utf-8", newline="\n")
     signed_before = lock.rev(blk)
     print(f"{blk}: {cid} recorded" + (f" against revision {signed_before}" if signed_before else "")
           + f". Next: make go BLK={blk}. The contract is updated first, and you sign what changed before anything else moves")
-    return PASS
 
 
 def read_spec(name: str) -> str:
@@ -560,8 +637,8 @@ def read_spec(name: str) -> str:
 
 
 def retry(blk: str) -> int:
+    check_owner(blk)
     state = load(blk)
-    check_owner(blk, settings(blk))
     for rec in state.values():
         if rec.get("tries"):
             rec["tries"] = 0
@@ -575,6 +652,7 @@ def show(blks: list[str]) -> int:
     now = dispatch.active() if held(".dispatch.lock") else {}
     if now:
         print(f"an agent is working: {now['role']} on {now['block']}. Some files are out of its sight, so the picture below may be off\n")
+    about, project = team.news(blks)
     for blk in blks:
         try:
             cfg, state = settings(blk), load(blk)
@@ -590,23 +668,52 @@ def show(blks: list[str]) -> int:
             if state.get(s, {}).get("running") and held(".orchestrate.lock"):
                 status, note = "running", ""
             print(f"  {s:7} {status:8} {note}")
+        if about.get(blk):
+            print(f"  team: {about[blk]}")
         print(f"  next: {f'make go BLK={blk} would run {stage}' if stage else why}\n")
     if not blks:
         print("no blocks yet: make new BLK=<name> SPEC=<file>\n")
     if lessons.waiting():
         print(f"{len(lessons.waiting())} lessons from agents wait for you: make lessons\n")
-    print(MENU)
+    for line in project:
+        print(line)
+    print(("\n" if project else "") + MENU + (TEAM_MENU if team.remote() else ""))
     return code
+
+
+def recheck(blks: list[str]) -> int:
+    """Run again what the project says has passed. A result in a file is a claim; this is the proof."""
+    bad = []
+    for blk in blks:
+        cfg, state = settings(blk), load(blk)
+        view, entry = survey(blk, cfg, state), lock.load().get(blk, {})
+        names = [entry["signed_by"]] if entry else []
+        names += [r["approved_by"] for r in state.values() if r.get("approved_by")]
+        bad += [f"{blk}: decided by {n}, who is not an owner" for n in sorted({*names}) if cfg["owner"] and n not in cfg["owner"]]
+        bad += dispatch.Bank().problems_in(blk)
+        path = ROOT / "docs" / "blocks" / blk / "metrics.json"
+        said = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        for stage, gate in (("verify", "G1"), ("synth", "G2")):
+            if view[stage][0] not in ("done", "wait"):
+                print(f"{blk}: {stage} is not claimed to have passed ({view[stage][0]})")
+                continue
+            code, checks = run_gate(gate, blk, keep=False)
+            worse = [c for c, result in said.get(gate, {}).get("checks", {}).items() if result == "pass" and checks.get(c) != PASS]
+            if code in (FAIL, ERROR, SKIPPED) or worse:
+                bad.append(f"{blk}: {stage} is on record as passed, and now {', '.join(worse) or gate} does not")
+    print("\n".join(f"WRONG {x}" for x in bad) or "everything on record as passed passes here too")
+    return FAIL if bad else PASS
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("cmd", choices=["next", "go", "stop", "change", "approve", "reject", "retry"])
+    parser.add_argument("cmd", choices=["next", "go", "stop", "change", "approve", "reject", "retry", "take", "share", "sync", "recheck"])
     parser.add_argument("blk", nargs="?")
     parser.add_argument("--stage", choices=STAGES)
     parser.add_argument("--why", default="")
     parser.add_argument("--spec", default="")
     parser.add_argument("--now", action="store_true")
+    parser.add_argument("--keep", action="store_true")
     parser.add_argument("--upto", choices=STAGES)
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
@@ -614,11 +721,18 @@ def main() -> int:
         return stop(args.now)
     if not held(".dispatch.lock"):
         dispatch.recover()
-    if args.cmd == "next":
-        return show([args.blk] if args.blk else sorted(p.parent.name for p in (ROOT / "designs").glob("*/constraints.toml")))
+    if args.cmd in ("next", "recheck"):
+        return (show if args.cmd == "next" else recheck)(
+            [args.blk] if args.blk else sorted(p.parent.name for p in (ROOT / "designs").glob("*/constraints.toml")))
+    if args.cmd == "sync":
+        return team.sync()
     block_dir(args.blk or "")
     if args.cmd == "go":
         return go(args.blk, args.upto, args.once)
+    if args.cmd == "take":
+        return take(args.blk, args.why)
+    if args.cmd == "share":
+        return share(args.blk, args.why, args.keep)
     if args.cmd == "reject":
         return reject(args.blk, args.stage, args.why)
     if args.cmd == "change":

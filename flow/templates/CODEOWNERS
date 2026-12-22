@@ -1,0 +1,6 @@
+# These need {lead}, once "Require review from Code Owners" is on for the main branch.
+/.github/ {lead}
+/{prefix}agentflow.toml {lead}
+/{prefix}designs/*/flow.toml {lead}
+/{prefix}flow/lock/ {lead}
+/{prefix}flow/signed/ {lead}

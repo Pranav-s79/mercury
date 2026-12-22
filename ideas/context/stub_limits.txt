@@ -1,9 +1,0 @@
-claude compaction default calls 10 first summary request at reported tokens 180000
-claude compaction {'CLAUDE_CODE_AUTO_COMPACT_WINDOW': '150000'} calls 11 first summary request at reported tokens 120000
-claude compaction {'CLAUDE_CODE_AUTO_COMPACT_WINDOW': '120000'} calls 10 first summary request at reported tokens 100000
-claude bash output chars default [2213]
-claude bash output chars {'BASH_MAX_OUTPUT_LENGTH': '12000'} [2213]
-codex today {'tools': [], 'tool_chars': 2, 'instr': 2, 'input': 44301}
-codex limits {'tools': [], 'tool_chars': 2, 'instr': 2, 'input': 44301}
-codex bogus key (1, 'ven though we could not create PATH aliases: Refusing to create helper binaries under temporary dir "/tmp" (codex_home: AbsolutePathBuf("/tmp/tmpxm6v3a4n"))\nError loading config.toml: unknown configuration field `no_such_key` in -c/--config override\n')
-codex lean {'tools': [], 'tool_chars': 2, 'instr': 2, 'input': 44301}

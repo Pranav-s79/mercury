@@ -1,9 +1,0 @@
-[design]
-top = "imm_gen"
-neighbours = ["control_unit", "alu", "next_pc", "core"]
-
-[synth]
-max_cells = 120
-
-[pd]
-clock_period_ns = 8.0

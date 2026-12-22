@@ -1,4 +1,4 @@
-"""Human-signed hashes of a block's locked files, kept in flow/lock.json.
+"""Human-signed hashes of a block's locked files, one file per block: flow/lock/<blk>.json.
 
 Usage: make sign BLK=<blk>  (the owner only: refused inside an agent run)
        lock.py check <blk>  (exit 0 match, 1 changed, 2 not signed)
@@ -19,9 +19,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import BUSY, ERROR, FAIL, PASS, ROOT, FlowError, agent_env, block_dir, main_guard, person, sha256  # noqa: E402
+from common import BUSY, ERROR, FAIL, PASS, ROOT, FlowError, agent_env, block_dir, constraints, main_guard, person, sha256  # noqa: E402
 
-LOCK = ROOT / "flow" / "lock.json"
+LOCK = ROOT / "flow" / "lock"
 SIGNED = ROOT / "flow" / "signed"
 COPIED = ("spec.md", "constraints.toml", "contract.json")
 # Parts of a contract that do not say what the block does. Limits and test settings are judged by the gates.
@@ -38,7 +38,13 @@ def locked_files(blk: str) -> list[Path]:
 
 
 def load() -> dict:
-    return json.loads(LOCK.read_text(encoding="utf-8")) if LOCK.is_file() else {}
+    data = {}
+    for path in LOCK.glob("*.json"):
+        try:
+            data[path.stem] = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            raise FlowError(f"flow/lock/{path.name} is not valid JSON ({exc}); resolve the merge, or sign again") from exc
+    return data
 
 
 def rev(blk: str) -> int:
@@ -58,6 +64,19 @@ def contract_hash(text: str, leave_out: set[str]) -> str:
     except ValueError:
         text = text.replace("\r\n", "\n")
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+def ports(blk: str, number: int):
+    """The ports as signed in that revision; None when there is no copy."""
+    path = SIGNED / blk / f"rev{number}" / "contract.json"
+    return json.loads(path.read_text(encoding="utf-8")).get("ports") if path.is_file() else None
+
+
+def moved(blk: str) -> dict[str, int]:
+    """{neighbour: revision this block was signed against} for each one whose ports are different now."""
+    seen = load().get(blk, {}).get("neighbours", {})  # 0: the neighbour had nothing signed yet, so its first revision is news to nobody
+    pairs = {n: (ports(n, max(r, 1)), ports(n, rev(n))) for n, r in seen.items()}
+    return {n: max(seen[n], 1) for n, (then, now) in pairs.items() if None not in (then, now) and then != now}
 
 
 def changes(blk: str, since: int, names: tuple[str, ...], until: int | None = None) -> str:
@@ -85,18 +104,18 @@ def sign(blk: str) -> int:
     missing = [p.relative_to(ROOT).as_posix() for p in files if not p.is_file()]
     if missing:
         raise FlowError(f"cannot sign, missing: {', '.join(missing)}")
-    data = load()
+    old = load().get(blk, {})
     hashes = {p.relative_to(ROOT).as_posix(): sha256(p) for p in files}
-    old = data.get(blk, {})
     number = old.get("rev", 0) + (old.get("files") != hashes)
-    data[blk] = {
+    entry = {
         "rev": number,
         "signed_by": person(),
         "signed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "files": hashes,
+        "neighbours": {n: rev(n) for n in constraints(blk).get("design", {}).get("neighbours", [])},
     }
-    LOCK.parent.mkdir(exist_ok=True)
-    LOCK.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    LOCK.mkdir(parents=True, exist_ok=True)
+    (LOCK / f"{blk}.json").write_text(json.dumps(entry, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     for name in COPIED:
         (SIGNED / blk / f"rev{number}").mkdir(parents=True, exist_ok=True)
         shutil.copyfile(block_dir(blk) / name, SIGNED / blk / f"rev{number}" / name)
@@ -114,7 +133,7 @@ def sign(blk: str) -> int:
 def check(blk: str) -> int:
     entry = load().get(blk)
     if not entry:
-        print(f"error: {blk} has no signature in flow/lock.json; its owner runs make sign BLK={blk}")
+        print(f"error: {blk} has no signature in flow/lock/; its owner runs make sign BLK={blk}")
         return ERROR
     signed = entry["files"]
     current = {p.relative_to(ROOT).as_posix() for p in locked_files(blk)}

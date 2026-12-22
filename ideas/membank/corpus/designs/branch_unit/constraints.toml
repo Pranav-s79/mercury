@@ -1,9 +1,0 @@
-[design]
-top = "branch_unit"
-neighbours = ["control_unit", "regfile", "next_pc", "core"]
-
-[synth]
-max_cells = 320
-
-[pd]
-clock_period_ns = 8.0

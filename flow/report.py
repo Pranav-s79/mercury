@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lock  # noqa: E402
 import orchestrate as o  # noqa: E402
 import sim  # noqa: E402
+import team  # noqa: E402
 from common import ERROR, FAIL, PASS, ROOT, TOOL, block_dir, main_guard  # noqa: E402
 
 GATE_OF = {"verify": "G1", "synth": "G2", "pd": "G3"}
@@ -87,6 +88,9 @@ def review(blk: str) -> int:
                 print("Ports:\n" + "\n".join(f"  {p['dir']:5} {p['name']} [{p['width']}]" for p in c.get("ports", [])))
                 print("\nRequirements:\n" + "\n".join(f"  {r['id']}  {r['text']}" for r in c.get("rules", [])))
                 print("\n" + limits(blk) + f"\n\nAll of it, with timing and reset: designs/{blk}/contract.json\n")
+            for name, since in (lock.moved(blk) if o.unchanged(blk) else {}).items():
+                print(f"{name}, which this block connects to, went from revision {since} to {lock.rev(name)}. Yes means this block still fits; if not, "
+                      f"say what has to change: make change BLK={blk} WHY=\"...\"\n{lock.changes(name, since, ('contract.json',), lock.rev(name))}\n")
             unclear = entries(blk, "issues.md", "open")
             unclear = [x for x in unclear if x.startswith("- SPEC-")]
             if unclear:
@@ -131,7 +135,8 @@ def report(blk: str) -> int:
             and r.get("why") else f". {r['why']}" if r.get("why") else "") for s, r in ((s, state.get(s, {})) for s in view) if r.get("approved_by") and view[s][0] == "done"]
     out += ["", "## Accepted by a person", "", *(said or ["- nothing yet"]), "", "## Design decisions", "",
             *(entries(blk, "decisions.md") or ["- none"]), ""]
-    path = ROOT / "docs" / "signoff" / f"{blk}.md"
+    # Looking at someone else's block must not leave a changed file that gets in the way of theirs.
+    path = (ROOT / "docs" / "signoff" if not team.remote() or team.mine(blk) else ROOT / "runs" / "signoff") / f"{blk}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(out), encoding="utf-8")
     print("\n".join([out[0], *(f"- {x}" for x in todo), f"full page: {path.relative_to(ROOT).as_posix()}"]))

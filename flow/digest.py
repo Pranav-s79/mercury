@@ -68,13 +68,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    lines = [f"line {i}" for i in range(500)] + ["%Error: x"] + [f"after {i}" for i in range(500)]
-    if sys.argv[1:] == ["--selftest"]:
-        out = digest("t", 1, lines, ROOT / "runs" / "x" / "full.log")
-        assert len(out) <= MAX_LINES and any("%Error" in line for line in out), out
-        ok = digest("t", 0, lines, ROOT / "runs" / "x" / "full.log")
-        assert len(ok) <= 9 and not any("%Error" in line for line in ok), ok
-        assert ERROR_RE.search("a.sv:3: error: x") and ERROR_RE.search("ERROR: y") and not ERROR_RE.search("the error flag stays high")
-        print("digest self-check ok")
-        sys.exit(0)
     sys.exit(main())

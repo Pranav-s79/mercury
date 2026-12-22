@@ -1,12 +1,6 @@
 __pycache__/
 *.py[cod]
-*.egg-info/
-.venv/
 sim_build/
-results.xml
 runs/*
-!runs/runs.jsonl
 !runs/.gitkeep
 /archive/
-/.lab/
-/ideas/context/sessions.json

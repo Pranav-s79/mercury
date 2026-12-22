@@ -1,9 +1,0 @@
-[design]
-top = "lsu"
-neighbours = ["control_unit", "alu", "regfile", "core"]
-
-[synth]
-max_cells = 420
-
-[pd]
-clock_period_ns = 8.0

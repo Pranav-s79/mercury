@@ -1,0 +1,10 @@
+{
+ "files": {
+  "designs/t1-uart/constraints.toml": "b604bd2ec665d07ed39d26943aedd46f0b56b89e52563b9d0e70498b072c0995",
+  "designs/t1-uart/contract.json": "fbd2d0b752bd08ef32b2122f0d2429953bb15dc4adc04e84a8c54b15b3ccc4d1",
+  "designs/t1-uart/spec.md": "3aeabe720bbe2510121672b0156394f218097c518220b752cb02285514a18239",
+  "designs/t1-uart/tb/public/test_smoke.py": "52ff0cc02fd7afb19db29faaa476a94f9303bda54bc46394685dd961ea6541ab"
+ },
+ "signed_at": "2026-12-20T22:04:42+00:00",
+ "signed_by": "root"
+}

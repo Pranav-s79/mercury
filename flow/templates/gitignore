@@ -1,5 +1,4 @@
 runs/*
-!runs/runs.jsonl
 .agentflow.mk
 __pycache__/
 sim_build/

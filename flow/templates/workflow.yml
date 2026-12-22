@@ -1,0 +1,27 @@
+# Runs every check again that this project says has passed, on GitHub's own machine. Written by make team; yours to change.
+name: agentflow
+on:
+  pull_request:
+  push:
+    branches: ["{branch}"]
+permissions:
+  contents: read
+jobs:
+  recheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: project
+          persist-credentials: false
+      # The version of agentflow this project uses. Everyone should have the same one; make says so when they differ.
+      - uses: actions/checkout@v7
+        with:
+          repository: {tool}
+          ref: {commit}
+          path: agentflow
+          persist-credentials: false
+      - run: sudo bash agentflow/env/setup.sh
+      - run: make -f "$GITHUB_WORKSPACE/agentflow/Makefile" recheck
+        working-directory: project/{prefix}

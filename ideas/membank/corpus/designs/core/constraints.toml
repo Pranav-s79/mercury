@@ -1,9 +1,0 @@
-[design]
-top = "core"
-neighbours = ["alu", "branch_unit", "control_unit", "imm_gen", "lsu", "next_pc", "regfile"]
-
-[synth]
-max_cells = 4200
-
-[pd]
-clock_period_ns = 20.0

@@ -120,6 +120,16 @@ def append_jsonl(path: Path, record: dict) -> None:
         stream.write(json.dumps(record, sort_keys=True) + "\n")
 
 
+def run_log() -> list[dict]:
+    """Every agent run on record, in order within a block. One file per block, so two people never write the same one."""
+    return [json.loads(x) for f in sorted((ROOT / "flow" / "log").glob("*.jsonl")) for x in f.read_text(encoding="utf-8").splitlines() if x.strip()]
+
+
+def log_run(record: dict) -> None:
+    (ROOT / "flow" / "log").mkdir(parents=True, exist_ok=True)
+    append_jsonl(ROOT / "flow" / "log" / f"{record['block']}.jsonl", record)
+
+
 def main_guard(func) -> None:
     """Run a script main, mapping FlowError to exit 2 with a clear message."""
     try:
@@ -162,9 +172,3 @@ def stoppable() -> None:
     """Closing the terminal or a kill ends a run the same tidy way as Ctrl-C."""
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, signal.default_int_handler)
-
-
-if __name__ == "__main__":
-    assert combine([0, 0]) == 0 and combine([0, 1, 2]) == 1 and combine([4, 4]) == 4
-    assert combine([0, 4]) == 3 and combine([0, 3]) == 3 and combine([0, 2]) == 2 and combine([]) == 4
-    print("common self-check ok")

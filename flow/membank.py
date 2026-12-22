@@ -38,11 +38,19 @@ class Bank:
         self.neighbours: dict[str, list[str]] = {}
         for path in sorted((root / "docs" / "blocks").glob("*/*.md")):
             self._entries(path.parent.name, path)
+        self.adrs: dict[str, list[str]] = defaultdict(list)  # number -> ids; two people can pick the same number
         for path in sorted((root / "docs" / "adr").glob("[0-9]*.md")):
-            self.nodes[f"adr/{path.name[:4]}"] = path.read_text(encoding="utf-8").strip()
+            self.adrs[path.name[:4]].append(path.stem)
+        for number, stems in self.adrs.items():
+            for stem in stems:
+                self.nodes[f"adr/{number if len(stems) == 1 else stem}"] = (root / "docs" / "adr" / f"{stem}.md").read_text(encoding="utf-8").strip()
         for path in sorted((root / "memory").glob("*.md")):
             bullets = [x[2:] for x in path.read_text(encoding="utf-8").splitlines() if x.startswith("- ")]
             self.nodes |= {f"memory/{path.stem}#{i}": b for i, b in enumerate(bullets, 1)}
+        for path in sorted((root / "memory" / "lessons").glob("*.json")):
+            lesson = json.loads(path.read_text(encoding="utf-8"))
+            if lesson["status"] == "kept":
+                self.nodes[f"memory/{lesson['role']}#{lesson['id']}"] = lesson["text"]
         for path in sorted((root / "designs").glob("*/contract.json")):
             self._fields(f"{path.parent.name}/contract", path)
         for path in sorted((root / "docs" / "blocks").glob("*/metrics.json")):
@@ -53,10 +61,17 @@ class Bank:
         self.back: dict[str, list[str]] = defaultdict(list)
         for nid, text in self.nodes.items():
             blk = nid.split("/")[0]
-            refs = [f"adr/{m[3]}" if m[3] else f"{m[1] or blk}/{m[2]}" for m in REF.finditer(text)]
+            refs = [self._target(m, blk) for m in REF.finditer(text)]
             self.out[nid] = [r for r in dict.fromkeys(refs) if r != nid]
             for r in self.out[nid]:
                 self.back[r].append(nid)
+
+    def _target(self, m: re.Match, blk: str) -> str:
+        """The entry a reference means. An ADR number used twice means the block's own one."""
+        if not m[3]:
+            return f"{m[1] or blk}/{m[2]}"
+        stems = self.adrs.get(m[3], [])
+        return f"adr/{m[3]}" if len(stems) < 2 else f"adr/{next((s for s in stems if f'-{blk}-' in s), stems[0])}"
 
     def _entries(self, blk: str, path: Path) -> None:
         text = path.read_text(encoding="utf-8")
@@ -102,7 +117,7 @@ class Bank:
                 found[nid] = -rank * boost
         top = max(found.values(), default=1.0)
         for m in REF.finditer(query):  # an id in the query is a direct hit
-            nid = f"adr/{m[3]}" if m[3] else f"{m[1] or blk}/{m[2]}"
+            nid = self._target(m, blk)
             if nid in self.nodes:
                 found[nid] = 2 * top
         return found
@@ -157,7 +172,7 @@ class Bank:
     def source(self, nid: str) -> str:
         blk, name = nid.split("/", 1)
         if blk == "adr":
-            return f"docs/adr/{name}-*.md"
+            return f"docs/adr/{name}-*.md" if name.isdigit() else f"docs/adr/{name}.md"
         return f"designs/{blk}/contract.json" if name.startswith("contract#") else f"docs/blocks/{blk}/"
 
     def _gist(self, nid: str) -> str:
