@@ -69,7 +69,8 @@ def until(what, limit=15):
 def start(role):
     """make go in the background, up to the moment the agent for `role` is halfway."""
     (base / "ready").unlink(missing_ok=True); (base / "slow").write_text(role)
-    p = subprocess.Popen(cmd("orchestrate.py", "go", "cnt"), cwd=proj, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+    p = subprocess.Popen(cmd("orchestrate.py", "go", "cnt"), cwd=proj, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
+                         preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_IGN))  # as a shell starts anything with &
     until((base / "ready").is_file); (base / "slow").unlink(); return p
 last = lambda: [json.loads(x) for x in (proj / "flow/log/cnt.jsonl").read_text().splitlines()][-1]
 

@@ -169,6 +169,7 @@ BUSY = "only a person decides this, and not while an agent is working. Wait for 
 
 
 def stoppable() -> None:
-    """Closing the terminal or a kill ends a run the same tidy way as Ctrl-C."""
-    for sig in (signal.SIGTERM, signal.SIGHUP):
+    """Closing the terminal or a kill ends a run the same tidy way as Ctrl-C. A command started in the background by a script or an
+    AI session is born ignoring Ctrl-C, and so is everything it starts: undone here, or make stop NOW=1 could not end a job tidily."""
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, signal.default_int_handler)
