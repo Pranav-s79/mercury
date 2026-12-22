@@ -1,6 +1,6 @@
 # One command that hands out the work
 
-Status: built, tested with fake workers, and run once with real ones (`ideas/trial/`), one failed gate and repair included.
+Status: built, tested with fake workers, and run once with real ones ([trial.md](trial.md)), one failed gate and repair included.
 
 `make next` shows where every block stands and what comes next. `make go BLK=x` works until a stop point.
 `make approve`, `make reject WHY="..."` and `make retry` are the person's side; agents are refused.
@@ -16,7 +16,7 @@ written before or after the RTL, how many tries, and how many tokens. A typo the
 - State is one small committed file per block, so teammates see the same picture after a pull.
 - RTL first, tests right behind, is the default because the tests' author must differ from the RTL's. Research found no evidence that parallel or offset is better.
 
-**Tested:** 41 edge cases in `flow/test_orchestrate.py`, plus `stub_go.py`, which uses the real CLI against a local stub.
+**Tested:** 41 edge cases in `tests/test_orchestrate.py`, plus `tests/test_cli.py`, which uses the real agent program with a stand-in for the model.
 
 **Limits:** one run at a time per folder. RTL and tests take turns; running them at once needs two clones. The budget is checked between
 runs, so one run can go over it. `flow.toml` ownership is a courtesy check by git name, not security.

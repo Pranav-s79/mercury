@@ -4,30 +4,30 @@ One place for making this tool better. The loop for each idea:
 
 1. Write it in the table: what it changes and what would prove it.
 2. Build the smallest version on a branch `idea/<name>`.
-3. Test it with no model calls, edge cases included, in `ideas/<name>/`.
-4. Keep, change or drop it, and say why in `ideas/<name>/NOTES.md`. Dropped ideas stay listed so nobody retries them.
+3. Test it with no model calls, edge cases included. A test that stays goes in `tests/`.
+4. Keep, change or drop it, and say why in `ideas/<name>.md`, with the numbers. Scripts and raw output of a finished idea are deleted; git keeps them. Dropped ideas stay listed so nobody retries them.
 
 ## Tried
 
 | Idea | Verdict | Folder |
 | --- | --- | --- |
-| Start agents with only the tools they need | kept: startup 58% smaller | `context/` |
-| Replace a full agent with a fresh one mid-job | dropped: costs about as much as it saves | `context/` |
-| Searchable project memory | kept: 57 of 60 answers, was 43 | `membank/` |
-| Walk the memory as a graph | dropped: no better than search | `membank/` |
-| Shorter output when a tool passes | kept: small win | `digest/` |
-| Fix gates for designs with several files; run mutants in parallel | kept | `gates/` |
-| Check the agent's work by script, not by its word | kept | `dispatcher/` |
-| One command that hands out the work and stops where the owner wants | kept: ran one real block | `orchestrator/` |
-| Move a job to a stronger worker when it is too big or keeps filling up | kept, needs real runs | `routing/` |
-| Separate agents for RTL and tests, neither seeing the other's files | kept: caught 7 of 7 planted bugs | `two-agents/` |
-| Use the tool from any repo, with your open AI session doing the work | kept: one real block done that way | `trial/` |
-| Prove that a surviving mutant is identical, instead of asking for a waiver | kept: right on 20 of 20 | `trial/` |
-| Stop at any moment and carry on later | kept: survives a kill, a closed terminal and a power cut | `change-and-resume/` |
-| Take a new spec in the middle of a run and redo only what it touches | kept | `change-and-resume/` |
-| Hold an agent's new lesson until a person accepts it | kept: a false one no longer reaches a prompt | `change-and-resume/` |
-| Check a parent block with its children's real RTL | kept: a swapped wire is caught, by script test only | `change-and-resume/` |
-| Metrics, ports and the sign-off page checked or written by script | kept | `change-and-resume/` |
+| Start agents with only the tools they need | kept: startup 58% smaller | [context](context.md) |
+| Replace a full agent with a fresh one mid-job | dropped: costs about as much as it saves | [context](context.md) |
+| Searchable project memory | kept: 57 of 60 answers, was 43 | [membank](membank.md) |
+| Walk the memory as a graph | dropped: no better than search | [membank](membank.md) |
+| Shorter output when a tool passes | kept: small win | [gates](gates.md) |
+| Fix gates for designs with several files; run mutants in parallel | kept | [gates](gates.md) |
+| Check the agent's work by script, not by its word | kept | [dispatcher](dispatcher.md) |
+| One command that hands out the work and stops where the owner wants | kept: ran one real block | [orchestrator](orchestrator.md) |
+| Move a job to a stronger worker when it is too big or keeps filling up | kept, needs real runs | [routing](routing.md) |
+| Separate agents for RTL and tests, neither seeing the other's files | kept: caught 7 of 7 planted bugs | [two-agents](two-agents.md) |
+| Use the tool from any repo, with your open AI session doing the work | kept: one real block done that way | [trial](trial.md) |
+| Prove that a surviving mutant is identical, instead of asking for a waiver | kept: right on 20 of 20 | [trial](trial.md) |
+| Stop at any moment and carry on later | kept: survives a kill, a closed terminal and a power cut | [change-and-resume](change-and-resume.md) |
+| Take a new spec in the middle of a run and redo only what it touches | kept | [change-and-resume](change-and-resume.md) |
+| Hold an agent's new lesson until a person accepts it | kept: a false one no longer reaches a prompt | [change-and-resume](change-and-resume.md) |
+| Check a parent block with its children's real RTL | kept: a swapped wire is caught, by script test only | [change-and-resume](change-and-resume.md) |
+| Metrics, ports and the sign-off page checked or written by script | kept | [change-and-resume](change-and-resume.md) |
 
 ## Next, by process
 

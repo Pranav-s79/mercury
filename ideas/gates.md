@@ -1,6 +1,6 @@
 # Gates that work on real multi-file blocks, shorter digests on a pass
 
-Status: accepted, Dec 21 2026. Evidence: `ideas/gates/`, `ideas/digest/`. Fixture: the load/store unit from RV32i_cpu.
+Status: accepted, Dec 21 2026. Measured on a load/store unit; scripts and raw results are in git history (commit 6120477, `ideas/gates/` and `ideas/digest/`).
 
 - **Compile order.** Files were passed alphabetically, so any block using a package failed lint, sim and synth. Packages now go first.
 - **Unused constants in a shared package** are no longer mutated or linted as unused. The same RTL and tests went from a 0.235 kill rate to 1.0, because 13 "survivors" could never be killed.

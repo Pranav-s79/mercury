@@ -1,6 +1,6 @@
 # The dispatcher checks the agent's work, and its own bookkeeping
 
-Status: accepted, Dec 21 2026. Evidence: `dispatch.py --selftest`, `ideas/context/stub_dispatch.py`.
+Status: accepted, Dec 21 2026. Checked by `tests/test_dispatch.py` and `tests/test_cli.py`.
 
 | Problem found | Now |
 | --- | --- |

@@ -1,6 +1,6 @@
 # Turning this into a package a chip team can use
 
-Status: step 1 is built and tried on one block (`ideas/trial/`), except the one-line install; the rest is a plan. From three research passes on Dec 21; "guess" marks our own judgement. Sources were partly read as search summaries.
+Status: step 1 is built and tried on one block ([trial.md](trial.md)), except the one-line install; the rest is a plan. From three research passes on Dec 21; "guess" marks our own judgement. Sources were partly read as search summaries.
 
 ## How it would look for a member
 ```

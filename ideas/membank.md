@@ -1,6 +1,6 @@
 # Memory bank is a searchable log with citations, not a graph to walk
 
-Status: accepted, Dec 21 2026. Evidence: `ideas/membank/results*.txt`. Losing variant: branch `part/memory-bank`.
+Status: accepted, Dec 21 2026. Raw results are in git history (commit 6120477, `ideas/membank/`); the losing variant is on branch `part/memory-bank`. The questions are in `tests/recall_set.json`, and `tests/test_membank.py` asks them again on every run.
 
 ## Context
 The prompt carried the first 6,000 characters of the ledger, cut from the end. Files go in alphabetical order, so a long
@@ -26,7 +26,7 @@ A separate agent, blind to the design, wrote 8 blocks of ledgers (171 entries) a
 - **Pull** everything else with `make recall BLK=<blk> Q="words or ids"`, 3,000 characters at most.
 - **Keep the graph's edges, drop the walk.** Each result names the entries that cite it. Plain search handed over a superseded decision without its replacement in 2 of 10 cases; with citations, 0.
 
-**Changed after the first real block** (`ideas/trial/`): the contract is no longer in the summary. A real one is about 6,000 characters, which
+**Changed after the first real block** ([trial.md](trial.md)): the contract is no longer in the summary. A real one is about 6,000 characters, which
 filled the cap and pushed open issues out. Roles open the contract file themselves. On this question set the choice now scores 54 of 60 instead of
 57; the three lost are contract questions, which the set does not count as answered by that file. Entries over 1,800 characters are now cut with a
 pointer to the file; before, a decision record longer than the search limit could never be found at all.
@@ -37,7 +37,7 @@ from the ledger files on every call (0.7 s for 412 entries), so there is no seco
 
 ## Consequences
 - Entries need ids. The dispatcher fails a run that leaves a duplicate id, a missing id or a dangling reference (`ledger_malformed`).
-- This is mainly a correctness gain. Memory text is a few percent of a run's cost; `ideas/context/NOTES.md` is where the tokens are.
+- This is mainly a correctness gain. Memory text is a few percent of a run's cost; [context.md](context.md) is where the tokens are.
 - For T1 (one block) it changes little. It should matter from T3 on.
 - To confirm on real runs: whether agents call recall when they should. Questions phrased by agents may match worse than these.
 - Revisit graph walking if a project passes a few thousand entries.

@@ -1,6 +1,6 @@
 # Stop at any time, change the spec at any time, sign off on one page
 
-Status: kept. Tested by script (`flow/test_life.py`, `flow/test_orchestrate.py`) and with real agents on the block from `ideas/trial/`.
+Status: kept. Tested by script (`tests/test_life.py`, `tests/test_orchestrate.py`) and with real agents on the block from [trial.md](trial.md).
 
 ## What it does
 
@@ -57,5 +57,5 @@ The finished decoder got a new customer spec: an index input that sets the posit
 ## Limits
 - With an open AI session as the worker, the tool cannot stop that session's sub-agent; the session has to.
 - A `git pull` or an edit by hand while an agent runs is undone when it ends. A copy is kept in `runs/<id>/reverted/`.
-- A parent block is checked with its children's real RTL (`flow/test_tree.py`, no agents yet), but not through physical design.
+- A parent block is checked with its children's real RTL (`tests/test_tree.py`, no agents yet), but not through physical design.
 - No code coverage and no clock-crossing check.

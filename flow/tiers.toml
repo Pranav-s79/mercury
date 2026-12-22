@@ -2,7 +2,7 @@
 # first usable backend in that tier's list. Swapping vendors means editing this file only.
 #
 # Flag check against --help on 2026-12-20, on Windows and again in WSL (env/setup_agents.sh):
-#   claude 2.1.212: every flag below was exercised against a local stub API (ideas/context/).
+#   claude 2.1.212: every flag below was exercised against a local stub API (tests/test_cli.py).
 #                   --max-turns is unlisted but works: exit 1, subtype error_max_turns.
 #   codex 0.144.5:  exec --json, -m, -s/--sandbox, -c listed. --full-auto is NOT listed, so it was
 #                   replaced with "-s workspace-write". Prompt "-" reads stdin.
@@ -11,7 +11,7 @@
 # make agents-check fails if this matches any bench file other than this one.
 model_name_pattern = '\b(opus|sonnet|haiku|gpt-?[0-9]|o[1-9]-(mini|pro)|gemini|llama|qwen|mistral|mixtral|deepseek|kimi|nemotron|grok|codestral|phi-[0-9])\b'
 
-# Added to every command of that CLI (ideas/context/NOTES.md). Claude: only the six tools a role uses, no MCP
+# Added to every command of that CLI (ideas/context.md). Claude: only the six tools a role uses, no MCP
 # servers or skills, project settings only (they hold the deny rules), and permission to run make and
 # read-only shell tools: acceptEdits alone does not let an agent run make.
 [cli_args]

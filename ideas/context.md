@@ -1,6 +1,6 @@
 # Launch agents lean, cap context with the CLI's own compaction
 
-Status: accepted, Dec 21 2026. Evidence: `ideas/context/`. No model was called.
+Status: accepted, Dec 21 2026. No model was called. The measuring scripts are in git history (commit 6120477, `ideas/context/`); `tests/test_cli.py` still checks the launch.
 
 ## Context
 Measured on 3 past sessions, an agent carries about 55K tokens before it starts and gains about 2.4K per call.
