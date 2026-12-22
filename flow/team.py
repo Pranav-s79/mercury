@@ -6,7 +6,8 @@
 One person works on a block at a time; different people work on different blocks. Who has it is a small commit under
 refs/agentflow/blocks/ in the shared repository. Each one builds on the one before, so when two people take a block at the
 same moment the server lets one of them win, and whoever lost a block can no longer push over the new holder's work.
-A change asked for while someone else has the block waits under refs/agentflow/asks/ and reaches them between two jobs.
+A change asked for while someone else has the block waits under refs/agentflow/asks/ and reaches them between two jobs. From a
+named owner of the block it goes in; from anybody else it waits for the holder's yes or no.
 """
 import datetime
 import json
@@ -19,7 +20,7 @@ import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import BUSY, PASS, ROOT, FlowError, agent_env, held, main_guard, person  # noqa: E402
+from common import PASS, ROOT, FlowError, agent_env, held, main_guard, person  # noqa: E402
 
 BLOCKS, ASKS = "refs/agentflow/blocks/", "refs/agentflow/asks/"
 MINE = "refs/worktree/agentflow/"  # what this folder holds; never pushed, and separate for each git worktree
@@ -135,7 +136,7 @@ def mark(blk: str, state: str, why: str = "", commit: str = "", push: tuple[str,
 
 def idle() -> None:
     if agent_env() or held(".orchestrate.lock"):
-        raise FlowError(BUSY)
+        raise FlowError("not while make go is at work here: it would change files under it. Do it before or after, or: make stop")
 
 
 def hold(blk: str) -> None:
@@ -264,14 +265,18 @@ def ask(blk: str, why: str, spec: str | None) -> str:
     return aid
 
 
-def asks(blk: str) -> list[dict]:
-    """Changes asked for and not taken in yet, oldest first; `text` is the new spec, if there is one."""
+def asks(blk: str, refused: bool = False) -> list[dict]:
+    """Changes asked for and not answered yet, oldest first; `text` is the new spec, if there is one.
+    With refused: the ones that got a no, with the line that says so as `answer`."""
     path, out = f"docs/blocks/{blk}/changes.md", []
     done = (ROOT / path).read_text(encoding="utf-8") if (ROOT / path).is_file() else ""
-    done += run("show", f"{(holder(blk) or {}).get('commit') or 'HEAD'}:./{path}").stdout
+    done += "\n" + run("show", f"{(holder(blk) or {}).get('commit') or 'HEAD'}:./{path}").stdout
     for ref in git("for-each-ref", "--format=%(refname)", f"{ASKS}{blk}/").splitlines():
         note = json.loads(git("log", "-1", "--format=%B", ref))
-        if note["id"] not in done:
+        answer = next((x for x in done.splitlines() if f"(request {note['id']}" in x), "")
+        if refused and "[wontfix]" in answer:
+            out.append(note | {"answer": answer.split("). ", 1)[-1]})
+        elif not refused and not answer:
             shown = run("show", f"{ref}:spec.md")
             out.append(note | {"text": shown.stdout if note["spec"] else None})
     return sorted(out, key=lambda x: x["at"])
@@ -283,17 +288,19 @@ def news(blks: list[str]) -> tuple[dict[str, str], list[str]]:
     if not remote():
         return {}, []
     lines, about = [], {}
+    week = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=7)).strftime("%Y-%m-%d")
     try:
-        fetch(limit=15)
-    except Unreachable:
-        lines.append("the shared repository does not answer; who has what is as last heard")
+        fetch(limit=30)
+    except Unreachable as exc:
+        lines.append(f"who has what is as last heard: {' '.join(str(exc).split())}")
     for blk in sorted({*blks, *(r.removeprefix(BLOCKS) for r in git("for-each-ref", "--format=%(refname)", BLOCKS).splitlines())}):
         now, text = holder(blk), []
         if now and now["state"] == "taken":
             text.append("you have it" if mine(blk) else f"{now['by']} has it since {now['at']}")
         if now and now["commit"] and not has(blk, now["commit"]):
             text.append(f"newer work was shared on {now['branch']}" + (": make sync" if now["branch"] == branch() else ""))
-        text += [f"{a['by']} asks: {a['why'] or 'a new spec'}" for a in asks(blk)]
+        text += [f"{a['by']} asks: {a['why'] or 'a new spec'}" + (f" (yes or no: make review BLK={blk})" if mine(blk) else "") for a in asks(blk)]
+        text += [f"your change ({a['why'] or 'a new spec'}) got a no. {a['answer']}" for a in asks(blk, refused=True) if a["by"] == person() and a["at"][:10] >= week]
         if blk in blks:
             about[blk] = "; ".join(text)
         elif text:

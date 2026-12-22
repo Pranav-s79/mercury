@@ -19,4 +19,5 @@ Break {blk}. Write tests from the contract and ref model. The RTL is kept from y
   not counted, so every survivor listed is a real gap in the tests, or a proof that ran out of time.
 - If a test fails, reread the contract before you change the test. Never bend a test to match what the RTL does.
 - On a failure, file it in issues.md: first divergent cycle, expected vs got, a 20-cycle value window, the log path.
+- If the contract itself is wrong or unclear, log it in issues.md as SPEC-n [open], with what you propose. The owner answers it.
 - Never fix RTL. Done when make gate1 BLK={blk} exits 0, or what stops it is filed in issues.md. Say in issues.md which run it was.

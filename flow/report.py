@@ -4,6 +4,7 @@
   make report BLK=x    the sign-off page, docs/signoff/<blk>.md: READY, or what is missing. Exit 0 or 1
 """
 import datetime
+import difflib
 import json
 import re
 import sys
@@ -61,7 +62,8 @@ def results(blk: str, gate: str) -> list[str]:
     if "mutation" in m:
         x = m["mutation"]
         out.append(f"planted bugs caught: {x['killed']} of {x['killed'] + x['survived']}"
-                   + (f"; {x['equivalent']} more change nothing, by formal proof" if x["equivalent"] else ""))
+                   + (f"; {x['equivalent']} more change nothing, by formal proof" if x["equivalent"] else "")
+                   + (". So few bugs could be planted that this says little about the tests" if x["killed"] + x["survived"] < 10 else ""))
     out += [f"cells at {k}: {v['cells']}, limit {v['max_cells']}" for k, v in m.get("cells", {}).items()]
     return out
 
@@ -70,22 +72,32 @@ def review(blk: str) -> int:
     cfg, state = o.settings(blk), o.load(blk)
     view = o.survey(blk, cfg, state)
     waits = [s for s in view if view[s][0] in ("wait", "stuck")]
-    if not waits:
+    wishes = team.asks(blk) if team.remote() else []
+    for a in wishes:
+        print(f"=== {blk}: {a['by']} asks for a change, {a['at']}\n\n{a['why'] or 'a new spec'}\n")
+        if a["text"] is not None:
+            now = (block_dir(blk) / "spec.md").read_text(encoding="utf-8").splitlines()
+            print("\n".join(difflib.unified_diff(now, a["text"].splitlines(), "spec.md now", "spec.md as asked", lineterm="", n=1)) + "\n")
+        print(f'yes: make change BLK={blk} ASK={a["id"]}      the contract is updated, and you sign what changed\n'
+              f'no:  make reject BLK={blk} ASK={a["id"]} WHY="what they should know"\n')
+    if not waits and not wishes:
         print(f"{blk}: nothing to decide; {o.choose(blk, cfg, state)[1] or 'work goes on with make go'}")
         return PASS
     for stage in waits:
         rec, adopt = state.get(stage, {}), "already there" in view[stage][1]
-        print(f"=== {blk}: {stage}. {view[stage][1]}\n")
+        print(f"=== {blk}: {stage}. {view[stage][1].split(': make review')[0]}\n")
         if stage == "sign":
             last, c = lock.rev(blk), sim.contract(blk)
             asked = entries(blk, "changes.md", "open")
             if asked:
                 print("Asked for:\n" + "\n".join(asked) + "\n")
-            if last and (lock.SIGNED / blk / f"rev{last}").is_dir():
+            if o.unchanged(blk):
+                print(f"The contract is as {lock.load()[blk]['signed_by']} signed it (revision {last}).\n")
+            elif last and (lock.SIGNED / blk / f"rev{last}").is_dir():
                 print(f"Changed since revision {last}, which {lock.load()[blk]['signed_by']} signed:\n"
                       + (lock.changes(blk, last, ("contract.json", "constraints.toml")) or "nothing in the contract or the limits; only the text of the spec") + "\n")
             else:
-                print("Ports:\n" + "\n".join(f"  {p['dir']:5} {p['name']} [{p['width']}]" for p in c.get("ports", [])))
+                print(f"Module {sim.top_of(blk)}, ports:\n" + "\n".join(f"  {p['dir']:5} {p['name']} [{p['width']}]" for p in c.get("ports", [])))
                 print("\nRequirements:\n" + "\n".join(f"  {r['id']}  {r['text']}" for r in c.get("rules", [])))
                 print("\n" + limits(blk) + f"\n\nAll of it, with timing and reset: designs/{blk}/contract.json\n")
             for name, since in (lock.moved(blk) if o.unchanged(blk) else {}).items():
@@ -94,7 +106,7 @@ def review(blk: str) -> int:
             unclear = entries(blk, "issues.md", "open")
             unclear = [x for x in unclear if x.startswith("- SPEC-")]
             if unclear:
-                print("The spec was unclear here. Signing accepts these readings:\n" + "\n".join(unclear) + "\n")
+                print("{'Agents found this wrong or unclear in it. Yes accepts what each entry proposes' if o.unchanged(blk) else 'The spec was unclear here. Signing accepts these readings'}:\n" + "\n".join(unclear) + "\n")
         elif stage == "arch":
             print("\n\n".join(f.read_text(encoding="utf-8").strip() for f in o.matches(blk, ["ADR"])) + "\n")
         elif stage in GATE_OF and not adopt:

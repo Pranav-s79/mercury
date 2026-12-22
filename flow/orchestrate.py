@@ -44,7 +44,7 @@ import dispatch  # noqa: E402
 import lessons  # noqa: E402
 import lock  # noqa: E402
 import team  # noqa: E402
-from common import (BUSY, ERROR, FAIL, INCONCLUSIVE, PASS, ROOT, RUNS, SKIPPED, TOOL, FlowError, agent_env, all_rtl, block_dir,  # noqa: E402
+from common import (BUSY, ERROR, FAIL, INCONCLUSIVE, NAMES, PASS, ROOT, RUNS, SKIPPED, TOOL, FlowError, agent_env, all_rtl, block_dir,  # noqa: E402
                     constraints, held, main_guard, person, run_log, sha256, stoppable)
 from membank import Bank  # noqa: E402
 
@@ -66,6 +66,7 @@ DEFAULTS = {"owner": [], "stop_after": None, "ask": ["arch", "verify", "pd"], "s
             "max_rounds": 3, "budget_tokens": None}
 STATE = ROOT / "flow" / "state"
 STOP = RUNS / ".stop"  # holds "after" or "now" while a stop is asked for
+SAID = RUNS / ".said"  # what make go told the person since the last make job, for an open session that does not see its output
 MENU = """  make go BLK=x          carry on until a person is needed      make stop [NOW=1]    pause; go carries on
   make review BLK=x      what you are asked to decide          make approve BLK=x   accept it   (make reject BLK=x WHY="...")
   make change BLK=x SPEC=new.md   or   WHY="one changed requirement"
@@ -210,7 +211,7 @@ def survey(blk: str, cfg: dict, state: dict, seen: tuple = ()) -> dict[str, tupl
                 continue
         rec, now = state.get(stage, {}), inputs(blk, stage)
         if stage == "sign":
-            out[stage] = ("done", "signed") if signed(blk) else ("wait", sign_note(blk))
+            out[stage] = ("done", "signed") if signed(blk) and not unclear(blk) else ("wait", sign_note(blk))
             continue
         current = rec.get("inputs") == now and not rec.get("running")
         if current and rec.get("approved_by"):
@@ -229,11 +230,18 @@ def survey(blk: str, cfg: dict, state: dict, seen: tuple = ()) -> dict[str, tupl
     return out
 
 
+def unclear(blk: str) -> int:
+    """Open SPEC entries: the spec role's readings before a signature, or a contract problem an agent found after it."""
+    path = ROOT / "docs" / "blocks" / blk / "issues.md"
+    return len(re.findall(r"(?m)^- SPEC-\d+ \[open\]", path.read_text(encoding="utf-8"))) if path.is_file() else 0
+
+
 def sign_note(blk: str) -> str:
     if moved := lock.moved(blk) if unchanged(blk) else {}:
         return f"{', '.join(moved)} changed its ports; does this block still fit? make review BLK={blk}"
-    path = ROOT / "docs" / "blocks" / blk / "issues.md"
-    count = len(re.findall(r"(?m)^- SPEC-\d+ \[open\]", path.read_text(encoding="utf-8"))) if path.is_file() else 0
+    count = unclear(blk)
+    if unchanged(blk):
+        return f"{count} open question{'s' * (count > 1)} about the signed contract: make review BLK={blk}"
     what = f"what changed since revision {lock.rev(blk)}" if lock.rev(blk) else "the contract"
     return f"sign {what}" + (f" and accept {count} open SPEC readings" if count else "") + f": make review BLK={blk}"
 
@@ -272,6 +280,12 @@ def choose(blk: str, cfg: dict, state: dict, upto: str | None = None) -> tuple[s
 
 
 # ---------------------------------------------------------------- doing the work
+def say(text: str) -> None:
+    print(text, flush=True)
+    with SAID.open("a", encoding="utf-8") as f:
+        f.write(text + "\n")
+
+
 def stop_wanted() -> str:
     return STOP.read_text().strip() if STOP.is_file() else ""
 
@@ -368,10 +382,10 @@ def step(blk: str, stage: str, state: dict) -> tuple[int, str]:
     else:
         code = run_role(doer, blk)
         if code < 0:  # killed from outside, which says nothing about the work
-            print(f"{blk}: the {doer} job was killed; make go BLK={blk} carries on from there")
+            say(f"{blk}: the {doer} job was killed; make go BLK={blk} carries on from there")
             code = ERROR
         if code == PASS and STAGES[stage][3] and not produced(blk, stage):
-            print(f"{blk}: {stage} said it finished but left no {' or '.join(STAGES[stage][3])}")
+            say(f"{blk}: {stage} said it finished but left no {' or '.join(STAGES[stage][3])}")
             code = FAIL
         tries = 0 if code == PASS else before.get("tries", 0) * same + (code != ERROR)
         if code == PASS and stage == "pd":
@@ -382,6 +396,18 @@ def step(blk: str, stage: str, state: dict) -> tuple[int, str]:
         record(blk, stage, {"inputs": inputs(blk, stage), "result": code, "tries": tries, "by": person(), "rev": seen,
                             "at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")})
     return code, message
+
+
+def failed(blk: str, stage: str) -> str:
+    """Which check said no, and where to read it."""
+    if STAGES[stage][1] in ("G1", "G2"):
+        log = RUNS / "gates.jsonl"
+        last = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines() if x.strip()][-1] if log.is_file() else {}
+        bad = [f"{c} {NAMES[code]}" for c, code in last.get("checks", {}).items() if code != PASS]
+    else:
+        last = next((r for r in reversed(run_log()) if r.get("block") == blk), {})
+        bad = [r.replace("check_failed:", "make ") + (" fails" if r.startswith("check_failed:") else "") for r in last.get("reasons", [])]
+    return ", ".join(bad or ["see its log"]) + (f". Log: runs/{last['run_id']}/" if last.get("run_id") else "")
 
 
 def go(blk: str, upto: str | None, once: bool) -> int:
@@ -395,38 +421,42 @@ def go(blk: str, upto: str | None, once: bool) -> int:
     except OSError:
         raise FlowError("another make go is running in this folder") from None
     STOP.unlink(missing_ok=True)
+    SAID.unlink(missing_ok=True)
+    heard: set[str] = set()
     while True:
         if team.remote():
             taken = team.elsewhere(blk)
             if taken or not team.mine(blk):
                 raise FlowError(team.told(blk, taken) if taken else f"{blk} was let go of from this folder; make go takes it again")
-            take_in(blk)
+            take_in(blk, heard)
         state = load(blk)
         stage, why = choose(blk, cfg, state, upto)
         if stage is None:
-            print(f"{blk}: {why}" + shared_later(blk))
+            say(f"{blk}: {why}" + shared_later(blk))
             return FAIL if " is stuck" in why else PASS
-        print(f"{blk}: running {stage}" + (f" ({why})" if why else ""), flush=True)
+        say(f"{blk}: running {stage}" + (f" ({why})" if why else ""))
         # Marked first: if this process dies in any way, the next go knows this job is half done.
         record(blk, stage, state.get(stage, {}) | {"running": True})
         try:
             code, message = step(blk, stage, state)
         except (Stopped, KeyboardInterrupt):
-            print(f"{blk}: stopped during {stage}. What was done so far is kept; make go BLK={blk} carries on from there")
+            say(f"{blk}: stopped during {stage}. What was done so far is kept; make go BLK={blk} carries on from there")
             STOP.unlink(missing_ok=True)
             return PASS
         if code == ERROR:
             record(blk, stage, state.get(stage))
-            print(f"{blk}: {stage} could not run; nothing was recorded")
+            say(f"{blk}: {stage} could not run; nothing was recorded")
             return ERROR
+        if code != PASS:
+            say(f"{blk}: {stage} is not there yet: {failed(blk, stage)}")
         if message:
-            print(f"{blk}: {message}")
+            say(f"{blk}: {message}")
             return FAIL
         if once:
             return PASS
         if stop_wanted():
             STOP.unlink(missing_ok=True)
-            print(f"{blk}: stopped after {stage}, as asked. make go BLK={blk} carries on")
+            say(f"{blk}: stopped after {stage}, as asked. make go BLK={blk} carries on")
             return PASS
 
 
@@ -511,8 +541,15 @@ def approve(blk: str, stage: str | None = None, why: str = "") -> int:
     return PASS
 
 
-def reject(blk: str, stage: str | None, why: str) -> int:
+def reject(blk: str, stage: str | None, why: str, ask: str = "") -> int:
     check_owner(blk)
+    if ask:
+        item = wanted(blk, ask)
+        if not why.strip():
+            raise FlowError(f"say why; {item['by']} gets to read it")
+        cid = log_change(blk, "wontfix", item["by"], f"{item['why'] or 'new spec'} (request {ask}). Refused by {person()}: {' '.join(why.split())}")
+        print(f"{blk}: refused, kept as {cid}" + shared_later(blk))
+        return PASS
     cfg, state = settings(blk), load(blk)
     stage = waiting_stage(blk, stage)
     if stage == "sign":
@@ -556,25 +593,37 @@ def stop(now: bool) -> int:
     return PASS
 
 
-def change(blk: str, spec: str, why: str) -> int:
-    """A new spec file, one changed requirement in words, or both. Safe while work is going on."""
+def wanted(blk: str, ask: str) -> dict:
+    found = [a for a in team.asks(blk) if a["id"] == ask] if team.remote() else []
+    if not found:
+        raise FlowError(f"no change with id {ask!r} waits for {blk}; see make review BLK={blk}")
+    return found[0]
+
+
+def change(blk: str, spec: str, why: str, ask: str = "") -> int:
+    """A new spec file, one changed requirement in words, or both; or yes to a change someone asked for. Safe while work is going on."""
     if os.environ.get("AGENTFLOW_ROLE"):
         raise FlowError(BUSY)
     path, why = block_dir(blk) / "spec.md", " ".join(why.split())
     old = path.read_text(encoding="utf-8")
     new = read_spec(spec) if spec else old
-    if not spec and not why:
+    if ask and (spec or why):
+        raise FlowError("ASK= takes the change as it was asked for. To ask for something else: make change without ASK")
+    if not spec and not why and not ask:
         raise FlowError(f'give the new spec, the change in words, or both: make change BLK={blk} SPEC=new.md WHY="..."')
     if spec and new == old:
         raise FlowError(f"{spec} is the same as the current spec")
-    if team.remote() and team.elsewhere(blk):
-        is_owner(blk, settings(blk))
+    now, owners = team.elsewhere(blk) if team.remote() else None, settings(blk)["owner"]
+    if ask and now:
+        raise FlowError(team.told(blk, now))
+    item = wanted(blk, ask) if ask else {"text": new if spec else None, "why": why, "by": person()}
+    if now or team.remote() and owners and person() not in owners:
         if person() == "unknown":
             raise FlowError('this is recorded under your name; set it first: git config --global user.name "..."')
-        name = team.holder(blk)["by"]
         team.ask(blk, why, new if spec else None)
-        print(f"{name} is working on {blk}, so the change is on its way to them: their make go takes it in after the current job, "
-              "or at once with make stop NOW=1 and make go")
+        print((f"{now['by']} is working on {blk}" if now else f"{blk} belongs to {', '.join(owners)}") + ", so the change is on its way to them. "
+              + ("You own the block too, so their make go takes it in after the current job" if person() in owners else
+                 "They decide whether it goes in; make shows you when they say no"))
         return PASS
     if held(".orchestrate.lock") or held(".dispatch.lock"):
         busy = dispatch.active().get("block")
@@ -585,42 +634,44 @@ def change(blk: str, spec: str, why: str) -> int:
     check_owner(blk)
     if person() == "unknown":
         raise FlowError('this is recorded under your name; set it first: git config --global user.name "..."')
-    record_change(blk, new if spec else None, why, person())
+    record_change(blk, item["text"], item["why"], item["by"], f"request {ask}, accepted by {person()}" if ask else "")
     return PASS
 
 
-def take_in(blk: str) -> None:
-    """Changes others asked for while this folder had the block."""
+def take_in(blk: str, heard: set[str]) -> None:
+    """Changes others asked for while this folder had the block. A named owner's goes in; anybody else's waits for a yes."""
     for ask in team.asks(blk):
-        owners = settings(blk)["owner"]
-        if owners and ask["by"] not in owners:
-            print(f"{blk}: left alone, because {ask['by']} does not own it: {ask['why'] or 'a new spec'}")
-            continue
-        print(f"{blk}: {ask['by']} asked for a change on {ask['at']}")
-        record_change(blk, ask["text"], ask["why"], ask["by"], ask["id"])
+        if ask["by"] in settings(blk)["owner"]:
+            say(f"{blk}: {ask['by']}, who owns it too, changed it on {ask['at']}: {ask['why'] or 'a new spec'}")
+            record_change(blk, ask["text"], ask["why"], ask["by"], f"request {ask['id']}")
+        elif ask["id"] not in heard:
+            say(f"{blk}: {ask['by']} asks for a change: {ask['why'] or 'a new spec'}. Yes or no: make review BLK={blk}")
+        heard.add(ask["id"])
 
 
-def record_change(blk: str, new: str | None, why: str, by: str, ask: str = "") -> None:
+def log_change(blk: str, status: str, by: str, text: str) -> str:
+    log = ROOT / "docs" / "blocks" / blk / "changes.md"
+    old = log.read_text(encoding="utf-8") if log.is_file() else f"# {blk} changes\n"
+    cid = f"CHG-{max([int(n) for n in re.findall(r'^- CHG-([0-9]+)', old, re.M)], default=0) + 1}"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text(f"{old.rstrip()}\n- {cid} [{status}] ({datetime.date.today()}): {by}: {text}\n", encoding="utf-8", newline="\n")
+    return cid
+
+
+def record_change(blk: str, new: str | None, why: str, by: str, source: str = "") -> None:
     path = block_dir(blk) / "spec.md"
     old = path.read_text(encoding="utf-8")
-    log = ROOT / "docs" / "blocks" / blk / "changes.md"
-    text = log.read_text(encoding="utf-8") if log.is_file() else f"# {blk} changes\n"
-    last = max([int(n) for n in re.findall(r"^- CHG-(\d+)", text, re.M)], default=0)
-    cid, with_spec = f"CHG-{last + 1}", new is not None
-    today = datetime.date.today()
+    cid = log_change(blk, "open", by, (why or "new spec") + " (with a new spec)" * bool(new is not None and why) + f" ({source})" * bool(source))
     if new is not None:
         lost = sorted(set(re.findall(r"^- (CHG-\d+)", old, re.M)) - set(re.findall(r"\bCHG-\d+\b", new)))
         if lost:
             print(f"note: the new spec does not mention {', '.join(lost)}, asked for earlier in words. Ask for it again if it still holds")
     else:
         new = old.rstrip("\n") + ("" if "\n## Changes\n" in old else "\n\n## Changes\nEach one overrides anything above that disagrees with it.") \
-            + f"\n- {cid} ({today}, {by}): {why}\n"
+            + f"\n- {cid} ({datetime.date.today()}, {by}): {why}\n"
     path.write_text(new, encoding="utf-8", newline="\n")
-    log.parent.mkdir(parents=True, exist_ok=True)
-    log.write_text(f"{text.rstrip()}\n- {cid} [open] ({today}): {by}: {why or 'new spec'}{' (with a new spec)' if with_spec and why else ''}{f' (request {ask})' if ask else ''}\n",
-                   encoding="utf-8", newline="\n")
     signed_before = lock.rev(blk)
-    print(f"{blk}: {cid} recorded" + (f" against revision {signed_before}" if signed_before else "")
+    say(f"{blk}: {cid} recorded" + (f" against revision {signed_before}" if signed_before else "")
           + f". Next: make go BLK={blk}. The contract is updated first, and you sign what changed before anything else moves")
 
 
@@ -713,6 +764,7 @@ def main() -> int:
     parser.add_argument("--stage", choices=STAGES)
     parser.add_argument("--why", default="")
     parser.add_argument("--spec", default="")
+    parser.add_argument("--ask", default="")
     parser.add_argument("--now", action="store_true")
     parser.add_argument("--keep", action="store_true")
     parser.add_argument("--upto", choices=STAGES)
@@ -735,9 +787,9 @@ def main() -> int:
     if args.cmd == "share":
         return share(args.blk, args.why, args.keep)
     if args.cmd == "reject":
-        return reject(args.blk, args.stage, args.why)
+        return reject(args.blk, args.stage, args.why, args.ask)
     if args.cmd == "change":
-        return change(args.blk, args.spec, args.why)
+        return change(args.blk, args.spec, args.why, args.ask)
     return approve(args.blk, args.stage, args.why) if args.cmd == "approve" else retry(args.blk)
 
 

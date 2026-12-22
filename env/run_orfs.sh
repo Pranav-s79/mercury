@@ -34,8 +34,8 @@ fi
 case $level in 1) target="place metadata-generate" ;; 2) target="finish metadata-generate" ;;
     *) echo "error: pd level must be 1 or 2"; exit 2 ;; esac
 
-read -r top period < <("$py" -c "import tomllib,sys; c=tomllib.load(open(sys.argv[1],'rb')); \
-print(c['design']['top'], c['pd']['clock_period_ns'])" "$design/constraints.toml")
+read -r top period < <("$py" -c "import sys; sys.path.insert(0, sys.argv[1]); import sim; \
+print(sim.top_of(sys.argv[2]), sim.constraints(sys.argv[2])['pd']['clock_period_ns'])" "$tool/flow" "$blk")
 for f in config.mk constraint.sdc; do
     [ -f "$pd/$f" ] || sed "s/__BLK__/$blk/g; s/__TOP__/$top/g; s/__PERIOD__/$period/g" \
         "$tool/env/orfs/$f.tmpl" > "$pd/$f"

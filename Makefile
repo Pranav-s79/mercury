@@ -51,7 +51,7 @@ stop:
 	@$(O) stop $(if $(NOW),--now)
 # A new spec, or one changed requirement in words. Works in the middle of a run.
 change:
-	@$(O) change "$(BLK)" --spec="$$SPEC" --why="$$WHY"
+	@$(O) change "$(BLK)" --spec="$$SPEC" --why="$$WHY" --ask="$$ASK"
 review report:
 	@$(PY) $(TOOL)/flow/report.py $@ "$(BLK)"
 lessons:
@@ -59,7 +59,7 @@ lessons:
 approve:
 	@$(O) approve "$(BLK)" $(if $(STAGE),--stage $(STAGE)) --why="$$WHY"
 reject:
-	@$(O) reject "$(BLK)" $(if $(STAGE),--stage $(STAGE)) --why="$$WHY"
+	@$(O) reject "$(BLK)" $(if $(STAGE),--stage $(STAGE)) --why="$$WHY" --ask="$$ASK"
 retry:
 	@$(O) retry "$(BLK)"
 sign:

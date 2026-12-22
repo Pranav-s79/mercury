@@ -35,7 +35,12 @@ def param_sets(blk: str) -> list[dict]:
 
 
 def top_of(blk: str) -> str:
-    top = constraints(blk).get("design", {}).get("top")
+    """The module's name: what the contract says, since that is what gets signed, else what constraints.toml asks for."""
+    try:
+        top = contract(blk).get("top")
+    except (OSError, ValueError, AttributeError):
+        top = None
+    top = top or constraints(blk).get("design", {}).get("top")
     if not top:
         raise FlowError(f"designs/{blk}/constraints.toml needs [design] top")
     return top
@@ -163,6 +168,10 @@ def ref(blk: str, rtl: Path | None = None) -> int:
     ids = [r.get("id") if isinstance(r, dict) and r.get("text") else None for r in contract(blk).get("rules") or [None]]
     if not all(isinstance(i, str) and re.fullmatch(r"R\d+", i) for i in ids) or len(set(ids)) < len(ids):
         print('ref: contract.json needs rules: a list of {"id": "R1", "text": ...}, one testable requirement each, every id once')
+        return FAIL
+    if (top := top_of(blk)) in [p["name"] for p in ports]:
+        print(f'ref: port {top} is called like the module itself, which the simulators cannot handle. Rename the module, not the port: '
+              f'"top": "{top}_core" in contract.json. Log it as a SPEC reading')
         return FAIL
     model = block_dir(blk) / "ref" / "model.py"
     if not model.is_file():

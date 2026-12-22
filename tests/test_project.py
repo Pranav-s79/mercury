@@ -77,19 +77,21 @@ go = subprocess.Popen([sys.executable, str(tool / "flow/orchestrate.py"), "go", 
 def next_job():
     for _ in range(80):
         code, t = run("session.py", "job")
-        if t.startswith("job: "): return t
+        if "job: " in t and "no job" not in t: return t
         time.sleep(0.2)
     raise AssertionError(t)
-t = next_job(); assert "job: spec on pwm" in t
+t = next_job(); assert t.startswith("pwm: running spec\n\njob: spec on pwm") and next_job().startswith("job: "), t  # what go said is told once
 prompt = (proj / t.split("the file ")[1].split(" and nothing")[0]).read_text(); assert "Agents propose, tools judge" in prompt and "# spec" in prompt
 for a in (("approve", "pwm"), ("go", "pwm"), ("reject", "pwm", "--why", "x")): assert run("orchestrate.py", *a)[0] == 2, a
 assert run("lock.py", "sign", "pwm")[0] == 2 and run("session.py", "done", "many")[0] == 2
 (proj / "designs/pwm/contract.json").write_text('{"ports": [{"name": "o", "dir": "out"}]}'); (proj / "designs/pwm/ref/model.py").write_text("raise SystemExit(1)\n"); (proj / "docs/blocks/pwm/issues.md").write_text("# i\n- SPEC-1 [open] (2026-12-21): x\n")
 assert run("sim.py", "ref", "pwm") == (1, "ref: contract.json needs ports: a list of {name, dir, width}\n")
 (proj / "designs/pwm/contract.json").write_text('{"ports": [{"name": "o", "dir": "out", "width": 1}]}'); assert "needs rules" in run("sim.py", "ref", "pwm")[1]
+(proj / "designs/pwm/contract.json").write_text('{"top": "o", "ports": [{"name": "o", "dir": "out", "width": 1}], "rules": [{"id": "R1", "text": "o is 1"}]}'); assert '"top": "o_core"' in run("sim.py", "ref", "pwm")[1]  # the simulator cannot find a port named like its module
 (proj / "designs/pwm/contract.json").write_text('{"ports": [{"name": "o", "dir": "out", "width": 1}], "rules": [{"id": "R1", "text": "o is 1"}]}'); assert "FAIL" in run("sim.py", "ref", "pwm")[1]; (proj / "designs/pwm/ref/model.py").write_text("x=1\n")
 assert run("session.py", "done", "1234")[0] == 0; text, _ = go.communicate(timeout=60)
 assert go.returncode == 0 and "sign needs a person" in text, text
+t = run("session.py", "job")[1]; assert t.startswith("pwm: sign needs a person") and "no job: make go has stopped" in t and "would run" not in t, t
 assert json.loads((proj / "flow/log/pwm.jsonl").read_text().splitlines()[-1])["input_tokens"] == 1234 and "set it first" in run("lock.py", "sign", "pwm")[1]
 subprocess.run(["git", "config", "user.name", "ana"], cwd=proj, check=True); assert run("lock.py", "sign", "pwm")[0] == 0 and "would run arch" in run("orchestrate.py", "next")[1]
 ok("an open session works through jobs, its sub-agents cannot approve or sign, and tokens are counted")

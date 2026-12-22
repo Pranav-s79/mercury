@@ -57,7 +57,7 @@ for who in ("bo", "lea", "kim"): person(who)
 (base / "spec.md").write_text("xor two bits\n"); ok("one person shares the project, the others join with a clone and one command")
 
 for who, blk in (("ana", "left"), ("bo", "right")):
-    run(who, "init.py", "new", blk, str(base / "spec.md")); (base / who / f"designs/{blk}/flow.toml").write_text('ask = ["arch", "verify"]\nskip = ["pd", "docs"]\n')
+    run(who, "init.py", "new", blk, str(base / "spec.md")); (base / who / f"designs/{blk}/flow.toml").write_text(f'owner = {json.dumps(["ana", "bo", "lea", *(f"p{i}" for i in range(6))])}\nask = ["arch", "verify"]\nskip = ["pd", "docs"]\n')
 t = run("kim", "init.py", "new", "left", str(base / "spec.md"), code=2); assert "ana has left since" in t and not (base / "kim/designs/left").exists()
 assert "left: not in your copy; ana has it" in o("kim", "next"); ok("a new block is reserved from its first minute")
 
@@ -87,13 +87,19 @@ def start(who, blk, role):
     until((base / f"ready-{who}").is_file); return p
 def finish(who, p): (base / f"on-{who}").touch(); return p.communicate(timeout=60)[0]
 p = start("ana", "left", "rtl"); o("lea", "sync"); (b / "docs/adr/notes.txt").write_text("n"); sh("git add -A docs/adr/notes.txt; git commit -qm note", b); o("bo", "share", "right", "--keep")
-assert "only a person" in o("ana", "sync", code=2) and "only a person" in o("ana", "share", "left", code=2); sh("git pull -q --no-rebase --no-edit", a); (a / "mine.txt").write_text("stray")
+assert "not while make go" in o("ana", "sync", code=2) and "not while make go" in o("ana", "share", "left", code=2); sh("git pull -q --no-rebase --no-edit", a); (a / "mine.txt").write_text("stray")
 t = o("lea", "change", "left", "--why", "or them, the customer says"); assert "ana is working on left" in t and "on its way" in t; assert "lea asks: or them" in o("bo", "next")
+o("kim", "sync"); t = o("kim", "change", "left", "--why", "make it blue"); assert "They decide" in t
 t = finish("ana", p); assert (a / "docs/adr/notes.txt").is_file() and not (a / "mine.txt").exists(), t
 ok("a git pull while an agent works survives the bounds check; a stray file does not")
-assert "lea asked for a change" in t and "CHG-1 recorded" in t and "sign needs a person" in t and "a | b" in (a / "designs/left/contract.json").read_text(), t
+assert "lea, who owns it too, changed it" in t and "kim asks for a change: make it blue. Yes or no" in t and "CHG-1 recorded" in t and "sign needs a person" in t and "a | b" in (a / "designs/left/contract.json").read_text(), t
 assert "lea: or them, the customer says (request " in (a / "docs/blocks/left/changes.md").read_text(); assert "CHG-" not in o("ana", "go", "left")
-o("ana", "share", "left"); assert "lea asks" not in o("lea", "next"); ok("the lead changes the spec while someone else works: it reaches them between two jobs, once")
+t = run("ana", "report.py", "review", "left"); kid = re.search(r"kim asks for a change.*?ASK=(\w{6})", t, re.S)[1]; assert "=== left: sign" in t and "blue" not in (a / "designs/left/spec.md").read_text()
+assert "no change with id" in o("ana", "reject", "left", "--ask", "abc123", "--why", "x", code=2) and "say why" in o("ana", "reject", "left", "--ask", kid, code=2) and "ana has left" in o("bo", "change", "left", "--ask", kid, code=2)
+shutil.copytree(a, base / "yes", symlinks=True); o("yes", "change", "left", "--ask", kid); assert f"make it blue (request {kid}, accepted by ana)" in (base / "yes/docs/blocks/left/changes.md").read_text() and "kim): make it blue" in (base / "yes/designs/left/spec.md").read_text()
+assert "refused, kept as CHG-2" in o("ana", "reject", "left", "--ask", kid, "--why", "no colours in logic") and "kim asks" not in run("ana", "report.py", "review", "left")
+o("ana", "share", "left"); assert "lea asks" not in o("lea", "next"); t = o("kim", "next"); assert "your change (make it blue) got a no. Refused by ana: no colours in logic" in t, t
+ok("an owner's change reaches whoever works on the block between two jobs, once; anybody else's waits for a yes, and a no comes back with the reason")
 
 assert "make sync" in o("lea", "next") and "Changed since revision 1" in (o("lea", "sync"), run("lea", "report.py", "review", "left"))[1]
 o("lea", "approve", "left"); o("lea", "share", "left"); assert json.loads((base / "lea/flow/lock/left.json").read_text())["signed_by"] == "lea"
@@ -111,7 +117,7 @@ t = o("lea", "take", "left", code=2); assert "newest work on left is on branch w
 sh("git fetch -q; git merge -q --squash origin/work; git commit -qm squashed; git push -q", base / "lea"); o("lea", "take", "left"); o("lea", "share", "left")
 sh("git switch -q main", b); o("bo", "sync"); ok("work on a branch with a pull request: nobody starts from an older version, also after a squash")
 
-sh(f"git remote set-url origin {base}/gone.git", b); t = o("bo", "next"); assert "does not answer" in t; assert "cannot reach" in o("bo", "go", "left", code=2)
+sh(f"git remote set-url origin {base}/gone.git", b); t = o("bo", "next"); assert "as last heard: cannot reach the shared repository" in t; assert "cannot reach" in o("bo", "go", "left", code=2)
 assert "you had right when last heard" in o("bo", "retry", "right"); sh(f"git remote set-url origin {hub}", b); ok("no network: what you hold goes on, nothing new is taken")
 (b / "agentflow.toml").write_text(f'team = "ext::sh -c touch% {base}/pwned"\n'); assert "no git remote" in o("bo", "take", "left", code=2) and not (base / "pwned").exists(); sh("git checkout -q agentflow.toml", b)
 (hub / "hooks/update").write_text('#!/bin/sh\n[ "$1" != refs/heads/main ] || { echo "protected branch" >&2; exit 1; }\n'); (hub / "hooks/update").chmod(0o755)

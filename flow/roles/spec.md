@@ -10,7 +10,7 @@ reads: designs/{blk}/spec.md, designs/{blk}/constraints.toml, docs/blocks/{blk}/
 Turn designs/{blk}/spec.md into a machine-checkable contract.
 - Write designs/{blk}/contract.json: ports, parameters, frame/timing rules, reset behaviour, and under `ppa` the limits from constraints.toml.
   Leave out any status: whether it is signed is recorded elsewhere.
-  `ports` is a list of {"name", "dir", "width"}: dir is in, out or inout; width is a number or arithmetic on the parameters.
+  `top` is the module's name, from constraints.toml; no port may have the same name. `ports` is a list of {"name", "dir", "width"}: dir is in, out or inout; width is a number or arithmetic on the parameters.
   `parameters` is {"NAME": {"default": n, ...}}. `rules` is a list of {"id": "R1", "text": ...}: one testable requirement each, reset
   and timing included. Everything a designer or tester must know is in the contract; after signing they work from it, not the spec.
 - Write designs/{blk}/ref/model.py: a cycle-level Python reference model (no simulator imports). Running the file checks the model itself;

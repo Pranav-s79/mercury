@@ -48,19 +48,29 @@ def current() -> dict | None:
     return None
 
 
+def news() -> str:
+    """What make go said since the last make job: what failed, what changed, who asks for something."""
+    path, seen = RUNS / ".said", RUNS / ".said.read"
+    try:
+        path.replace(seen)
+        return seen.read_text(encoding="utf-8") + "\n"
+    except OSError:
+        return ""
+
+
 def job(limit: float = 100) -> int:
     seen = time.monotonic()
     end = seen + limit
     while time.monotonic() < end:
         out = current()
         if out:
-            print(f"job: {out['role']} on {out['block']}, suggested strength: {out['tier']}\n"
+            print(news() + f"job: {out['role']} on {out['block']}, suggested strength: {out['tier']}\n"
                   f"Give a FRESH sub-agent the file {out['prompt']} and nothing else, then run: make done")
             return PASS
         if held(".orchestrate.lock"):
             seen = time.monotonic()
         elif time.monotonic() - seen > 5:  # make go in the background needs a moment to start
-            print("no job: make go has stopped. Where things stand now:\n", flush=True)
+            print(news() + "no job: make go has stopped. Where things stand now:\n", flush=True)
             return subprocess.run([sys.executable, str(Path(__file__).with_name("orchestrate.py")), "next"], cwd=ROOT).returncode
         time.sleep(0.5)
     print("still checking; run make job again")
