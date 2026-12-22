@@ -138,6 +138,8 @@ def report(blk: str) -> int:
         out += ["## Missing", "", *(f"- {x}" for x in todo), ""]
     out += ["## Contract", "", f"Revision {locked.get('rev', 0)}, signed by {locked['signed_by']} on {locked['signed_at'][:10]}."
             if locked else "Not signed.", ""]
+    if read := [x for x in entries(blk, "issues.md", "fixed") if x.startswith("- SPEC-")]:
+        out += ["Where the spec was unclear, and the reading that was signed:", *read, ""]
     if entries(blk, "changes.md"):
         out += ["Changes asked for along the way:", *entries(blk, "changes.md"), ""]
     out += ["## Requirements", "", *requirements(blk), "", "## Checks", ""]

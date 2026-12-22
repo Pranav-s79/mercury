@@ -107,12 +107,13 @@ ok("a requirement without a test goes back to the test writer")
 c, t = run("report.py", "review", "cnt"); assert "| R3 | down counts down | counts |" in t and "planted bugs caught" in t and 'WHY="why the skipped' in t, t
 assert "say why" in o("approve", "cnt", code=2); o("approve", "cnt", "--why", "formal not needed for a counter")
 c, t = run("report.py", "report", "cnt"); assert c == 1 and "NOT READY" in t and "synth" in t
+with (proj / "docs/blocks/cnt/issues.md").open("a") as f: f.write("- SPEC-7 [fixed] (2026-01-01): wraps at the top\n")
 o("go", "cnt"); c, t = run("report.py", "report", "cnt"); page = (proj / "docs/signoff/cnt.md").read_text()
-assert c == 0 and "READY, without pd, docs" in t and "Revision 2, signed by ana" in page and "formal not needed for a counter" in page and "cells at W5" in page, page
+assert c == 0 and "READY, without pd, docs" in t and "Revision 2, signed by ana" in page and "formal not needed for a counter" in page and "cells at W5" in page and "the reading that was signed:\n- SPEC-7" in page, page
 ok("sign-off page: not ready until every stage is done, then with every requirement, check and approval")
 
 t = run("lessons.py")[1]; ids = {("reset" in b): a.split()[0] for a, b in zip(t.splitlines()[::2], t.splitlines()[1::2])}; assert len(ids) == 2, t
-assert "Counters" not in (proj / "memory/rtl.md").read_text() and "2 lessons" in o("next")
+assert "Counters" not in (proj / "memory/rtl.md").read_text() and "to keep or drop, learned on cnt: make lessons" in o("next")
 assert run("lessons.py", "--keep", ids[True], "--drop", ids[False])[0] == 0 and "Counters" in run("lessons.py")[1] and "moon" not in run("lessons.py")[1]
 o("reject", "cnt", "--stage", "rtl", "--why", "again"); o("go", "cnt", "--once"); assert "Counters need a reset" in prompt() and "moon" not in prompt() and "no lessons waiting" in run("lessons.py")[1]
 assert run("lessons.py", "--keep", "Lxxxx")[0] == 2 and run("lessons.py", "--drop", ids[True])[0] == 0 and "Counters" not in run("lessons.py")[1]

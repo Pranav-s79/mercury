@@ -313,7 +313,9 @@ def news(blks: list[str]) -> tuple[dict[str, str], list[str]]:
                 if (m := re.search(r"^\s*ref: ([0-9a-f]{40})\b", f.read_text(encoding="utf-8"), re.M))), "")
     have = subprocess.run(["git", "rev-parse", "HEAD"], cwd=Path(__file__).parent, capture_output=True, text=True).stdout.strip()
     if pin and have and pin != have:
-        lines.append(f"this project uses agentflow {pin[:7]} and you have {have[:7]}; results can differ. In the agentflow folder: git fetch, git checkout {pin[:7]}")
+        newer = subprocess.run(["git", "merge-base", "--is-ancestor", pin, have], cwd=Path(__file__).parent, capture_output=True).returncode == 0
+        lines.append(f"this project uses agentflow {pin[:7]} and you have {'a newer one, ' if newer else ''}{have[:7]}; results can differ. " + (
+            "To move the project to yours: make team, commit, push. To go back" if newer else "To get the project's") + f": git fetch, git checkout {pin[:7]} in the agentflow folder")
     return about, lines
 
 

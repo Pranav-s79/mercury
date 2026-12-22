@@ -726,7 +726,7 @@ def show(blks: list[str]) -> int:
     if not blks:
         print("no blocks yet: make new BLK=<name> SPEC=<file>\n")
     if lessons.waiting():
-        print(f"{len(lessons.waiting())} lessons from agents wait for you: make lessons\n")
+        print(f"lessons from agents to keep or drop, learned on {', '.join(sorted({x['block'] for x in lessons.waiting()}))}: make lessons\n")
     for line in project:
         print(line)
     print(("\n" if project else "") + MENU + (TEAM_MENU if team.remote() else ""))
