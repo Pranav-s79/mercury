@@ -85,7 +85,7 @@ def new(blk: str, spec: str) -> int:
     put(led / "decisions.md", f"# {blk} decisions\n")
     put(led / "issues.md", f"# {blk} issues\n")
     put(led / "metrics.json", "{}\n")
-    print(f"check designs/{blk}/constraints.toml (top module, parameters, limits), then: make next")
+    print(f"check designs/{blk}/constraints.toml (top module, parameters, limits) and flow.toml (who decides, when to stop), then: make go BLK={blk}")
     return PASS
 
 

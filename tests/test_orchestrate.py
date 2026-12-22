@@ -82,6 +82,8 @@ def _(): to("rtl"); assert go(once=True) == (0, "rtl") and go(once=True) == (0, 
 def _(): to("rtl", flow='verif = "with_rtl"\nask = ["arch","rtl"]'); assert go() == (0, "rtl verif") and st("rtl") == "wait" and st("verify") == "blocked"
 @test("a skipped stage lets the next one run")
 def _(): to("rtl", flow='skip = ["pd", "docs"]\nask = ["arch"]'); assert go() == (0, "rtl verif G1 G2") and go() == (0, "")
+@test("a left out stage says so from the start, and what follows it still waits for the work before it")
+def _(): to("rtl", flow='skip = ["pd"]\nask = ["arch"]'); assert st("pd") == "skip" and st("docs") == "blocked" and go() == (0, "rtl verif G1 G2 docs")
 @test("typo in flow.toml is an error, not a missing stop point")
 def _():
     for bad in ('ask = ["arhc"]', 'asks = []', 'skip = ["sign"]', 'stop_after = "x"', 'verif = "x"', 'max_rounds = 0', 'ask = ['): block(flow=bad); refused(o.go, "uart", None, False)

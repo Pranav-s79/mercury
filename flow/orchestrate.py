@@ -192,15 +192,16 @@ def survey(blk: str, cfg: dict, state: dict, seen: tuple = ()) -> dict[str, tupl
     if blk in seen:
         raise FlowError(f"children form a loop: {' -> '.join((*seen, blk))}")
     out: dict[str, tuple[str, str]] = {}
+    early: dict[str, list[str]] = {}
     for stage, (needs, doer, _, made) in STAGES.items():
         if stage == "tests" and cfg["verif"] == "with_rtl":
             needs = ["arch"]
-        missing = [n for n in needs if out[n][0] not in ("done", "skip")]
+        missing = [m for n in needs for m in ([] if out[n][0] == "done" else early.get(n, []) if out[n][0] == "skip" else [n])]
+        if stage in cfg["skip"]:
+            out[stage], early[stage] = ("skip", "left out in flow.toml"), missing  # what comes after it still waits for these
+            continue
         if missing:
             out[stage] = ("blocked", f"needs {', '.join(missing)}")
-            continue
-        if stage in cfg["skip"]:
-            out[stage] = ("skip", "left out in flow.toml")
             continue
         if stage == "rtl":
             waiting = [c for c in children(blk) if survey(c, settings(c), load(c), (*seen, blk))["verify"][0] != "done"]

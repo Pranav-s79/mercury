@@ -56,6 +56,6 @@ The finished decoder got a new customer spec: an index input that sets the posit
 
 ## Limits
 - With an open AI session as the worker, the tool cannot stop that session's sub-agent; the session has to.
-- A `git pull` or an edit by hand while an agent runs is undone when it ends. A copy is kept in `runs/<id>/reverted/`.
+- An edit by hand while an agent runs is undone when it ends (a `git pull` is not). A copy is kept in `runs/<id>/reverted/`.
 - A parent block is checked with its children's real RTL (`tests/test_tree.py`, no agents yet), but not through physical design.
 - No code coverage and no clock-crossing check.

@@ -7,6 +7,7 @@ While a job is out, approving, rejecting and signing are refused, so a sub-agent
 """
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -48,16 +49,19 @@ def current() -> dict | None:
 
 
 def job(limit: float = 100) -> int:
-    end = time.monotonic() + limit
+    seen = time.monotonic()
+    end = seen + limit
     while time.monotonic() < end:
         out = current()
         if out:
             print(f"job: {out['role']} on {out['block']}, suggested strength: {out['tier']}\n"
                   f"Give a FRESH sub-agent the file {out['prompt']} and nothing else, then run: make done")
             return PASS
-        if not held(".orchestrate.lock"):
-            print("no job: make go is not running. See make next.")
-            return PASS
+        if held(".orchestrate.lock"):
+            seen = time.monotonic()
+        elif time.monotonic() - seen > 5:  # make go in the background needs a moment to start
+            print("no job: make go has stopped. Where things stand now:\n", flush=True)
+            return subprocess.run([sys.executable, str(Path(__file__).with_name("orchestrate.py")), "next"], cwd=ROOT).returncode
         time.sleep(0.5)
     print("still checking; run make job again")
     return PASS

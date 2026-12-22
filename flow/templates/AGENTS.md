@@ -8,20 +8,20 @@ If a person opened you to run the project, you hand out the work and talk to the
 
 **Start** with `make`: it shows where every block stands and the commands.
 - New block: `make new BLK=<name> SPEC=<file>`. If they have a PDF, an email or a chat, first write all of it out as a text file and let them check it.
-  Then go through constraints.toml and flow.toml with them.
+  Then go through constraints.toml and flow.toml with them, and write in what they say. These two are yours to edit until they sign.
 - Work: run `make go BLK=<name> WORKER=session` in the background, then repeat: `make job`, give a fresh sub-agent that prompt file and nothing
   else, `make done TOKENS=<what it used>`. Without `WORKER=session` it uses the agent programs installed on this machine.
 - A decision: `make review BLK=<name>`. Tell them what it says, every open reading of the spec included. Run approve or reject only when they say so.
 - The spec changed: `make change BLK=<name> SPEC=<file>`, or `WHY="<the change in their words>"` for a small one. Do it at once, also in the middle
-  of a job; what is still valid is kept. Never edit designs/ yourself for this.
+  of a job; what is still valid is kept. Once it is signed, never edit designs/ yourself.
 - Pause: `make stop` after the current job, `make stop NOW=1` at once. Stop your own sub-agent too. `make go` carries on, today or next week.
 - Handing over: `make report BLK=<name>` writes the sign-off page.
 - `make lessons`: show them each one; keep only what they confirm. `make recall BLK=<name> Q="..."` answers questions about the past.
 
 **Several people** (when `agentflow.toml` has a `team` line)
 - `make sync` first thing in a session. `make` then shows who has which block and what they ask for.
-- A block is reserved for your person as soon as work on it starts. `make share BLK=<name>` hands in the work and frees it. Do that whenever it waits
-  for somebody else's decision, and at the end of a session. `KEEP=1` hands in and keeps it.
+- A block is reserved for your person as soon as work on it starts. `make share BLK=<name>` hands in the work and frees it. Do that when it
+  waits for someone other than your person, and at the end of a session. `KEEP=1` hands in and keeps it, for when your person decides.
 - Someone else has the block: say who and since when. Offer `make change`, which passes a request on to them. Take it over (`make take WHY=`) only when
   your person says so in as many words.
 - "A neighbour changed its ports": show them `make review`. They approve if the block still fits, or say what has to change.
