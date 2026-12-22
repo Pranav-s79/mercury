@@ -60,6 +60,20 @@ def rtl_files(rtl_dir: Path) -> list[Path]:
     return sorted(files, key=lambda p: (not is_package(p), p.name))
 
 
+def all_rtl(blk: str, own: Path | None = None, above: tuple[str, ...] = ()) -> list[Path]:
+    """The block's RTL with that of every block inside it, or nothing if it has none of its own yet.
+    `own`: read the block's own part from here. Two children that carry the same package file count it once."""
+    if blk in above:
+        raise FlowError(f"children form a loop: {' -> '.join((*above, blk))}")
+    files = rtl_files(own or rtl_dir(blk))
+    if not files:
+        return []
+    for child in constraints(blk).get("design", {}).get("children", []):
+        files += all_rtl(child, above=(*above, blk))
+    once = {(p.name, p.read_bytes()): p for p in reversed(files)}
+    return sorted(once.values(), key=lambda p: (not is_package(p), p.name, str(p)))
+
+
 def new_run(name: str) -> tuple[str, Path]:
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     run_id = f"{stamp}-{name}-{secrets.token_hex(2)}"
@@ -84,7 +98,8 @@ def combine(codes: list[int]) -> int:
 
 
 def sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    """Of the content, whatever the line endings: git on Windows rewrites those, and that must not void a signature."""
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def tree_hash(paths: list[Path]) -> str:

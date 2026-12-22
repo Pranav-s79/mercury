@@ -59,7 +59,7 @@ proj.mkdir(); assert run("init.py", "project")[0] == 0; subprocess.run("git init
 (proj / "s.md").write_text("count up\n"); assert run("init.py", "new", "cnt", "s.md")[0] == 0
 D = proj / "designs/cnt"; (D / "flow.toml").write_text('ask = ["arch", "verify"]\nskip = ["pd", "docs"]\n')
 f = D / "constraints.toml"; f.write_text(f.read_text().replace("params = [ {} ]", "params = [ {W = 3}, {W = 5} ]"))
-prompt = lambda: max((proj / "runs").glob("*/prompt.md"), key=lambda p: p.parent.name[:16] + str(p.stat().st_mtime)).read_text()
+prompt = lambda: (proj / "runs" / last()["run_id"] / "prompt.md").read_text()  # by the log, as the clock can jump
 alive = lambda: subprocess.run(["pgrep", "-f", str(base / "agent.py")], capture_output=True, text=True).stdout.split()
 def until(what, limit=15):
     end = time.monotonic() + limit
@@ -74,7 +74,7 @@ def start(role):
 last = lambda: [json.loads(x) for x in (proj / "runs/runs.jsonl").read_text().splitlines()][-1]
 
 t = o("go", "cnt"); assert "sign the contract" in t
-c, t = run("report.py", "review", "cnt"); assert "R2  en counts up" in t and "make approve BLK=cnt STAGE=sign" in t
+c, t = run("report.py", "review", "cnt"); assert "R2  en counts up" in t and "starter value" in t and "most cells" in t and "make approve BLK=cnt STAGE=sign" in t
 o("approve", "cnt"); o("go", "cnt"); assert "# one register" in run("report.py", "review", "cnt")[1]; o("approve", "cnt")
 ok("contract and architecture, each reviewed on one page")
 
@@ -87,7 +87,7 @@ for how in ("ctrl-c", "closed terminal", "make go killed outright"):
 ok("Ctrl-C, a closed terminal and a killed command leave no agent behind")
 
 p = start("rtl"); t = o("change", "cnt", "--why", "it must also count down when input down is 1"); assert "CHG-1 recorded against revision 1" in t and p.wait(5) == 0 and not alive()
-assert "running spec" in o("go", "cnt"); assert "+- CHG-1" in prompt() and "since revision 1 was signed" in prompt()
+t = o("go", "cnt"); assert "running spec" in t; assert "+- CHG-1" in prompt() and "since revision 1 was signed" in prompt(), (t, last(), prompt()[-3000:])
 c, t = run("report.py", "review", "cnt"); assert '+   "name": "down"' in t and "CHG-1 [open]" in t and "count down when" in t
 o("approve", "cnt"); assert "running arch" in o("go", "cnt"); assert "revision 1 to 2" in prompt() and "R3" in prompt(); o("approve", "cnt")
 ok("the spec changes in the middle of a job: stopped, contract updated, and later jobs are shown the difference")
@@ -95,7 +95,7 @@ ok("the spec changes in the middle of a job: stopped, contract updated, and late
 (base / "bug").write_text("width"); t = o("go", "cnt", code=1); assert "contract says output of 3 bits, RTL has output of 4 bits" in t and "rtl is stuck" in t
 (base / "bug").unlink(); o("retry", "cnt")
 ok("RTL whose ports differ from the contract never gets past lint")
-p = start("verif"); disp = subprocess.run(["pgrep", "-f", "dispatch.py verif"], capture_output=True, text=True).stdout.split()
+p = start("verif"); disp = subprocess.run(["pgrep", "-f", f"{base}/.*dispatch.py verif"], capture_output=True, text=True).stdout.split()
 assert not (D / "rtl/cnt.sv").exists(); [os.kill(int(x), signal.SIGKILL) for x in (p.pid, *disp)]; p.wait(); assert alive() and not (D / "rtl/cnt.sv").exists()
 (D / "constraints.toml").write_text((D / "constraints.toml").read_text() + "\n"); (D / "constraints.toml").write_text((D / "constraints.toml").read_text()[:-1])
 t = o("next"); assert "was cut off" in t and not alive() and (D / "rtl/cnt.sv").is_file() and (D / "tb/test_half.py").is_file(), t

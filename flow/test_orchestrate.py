@@ -129,6 +129,24 @@ def _(): to("rtl"); go(); (D / "uart/spec.md").write_text("spec 2"); assert st("
 @test("spec edit was cosmetic: the person keeps the contract, architecture and rtl")
 def _():
     to("rtl"); go(); (D / "uart/spec.md").write_text("spec 2"); o.approve("uart", "spec"); sign(); assert go() == (0, "G1") and lock.rev("uart") == 2
+@test("git on Windows rewriting line endings changes nothing")
+def _():
+    to("rtl"); (D / "uart/spec.md").write_bytes(b"spec\nmore\n"); o.approve("uart", "spec"); sign(); go()
+    for f in [*D.rglob("*.*"), *(T / "docs/adr").iterdir()]: f.write_bytes(f.read_bytes().replace(b"\n", b"\r\n"))
+    assert st("sign") == "done" and st("verify") == "wait" and lock.check("uart") == 0
+@test("a killed job is not a round, and a failed one still gets shown what changed")
+def _():
+    to("rtl"); go(); (D / "uart/spec.md").write_text("spec\nmore"); go(); sign(); o.approve("uart", "arch"); rec = lambda: o.load("uart")["rtl"]
+    assert lock.rev("uart") == 2 and rec()["rev"] == 1
+    W["rtl"] = [-9]; assert go()[0] == 2 and rec().get("tries", 0) == 0 and st("rtl") == "ready"
+    W["rtl"] = [1]; go(once=True); assert rec()["rev"] == 1 and rec()["tries"] == 1
+    go(once=True); assert rec()["rev"] == 2 and st("rtl") == "done"
+@test("a rule that only moved to another line does not show up as changed")
+def _():
+    path = D / "uart/contract.json"; to("rtl"); data = json.loads(path.read_text()); before = lock.rev("uart")
+    path.write_text(json.dumps(data | {"rules": [{"id": "R1", "spec_line": 4, "text": "x"}]})); o.approve("uart", "sign")
+    path.write_text(json.dumps(data | {"rules": [{"id": "R1", "spec_line": 9, "text": "x"}]}))
+    assert lock.changes("uart", before + 1, ("contract.json",)) == ""
 @test("a changed limit: architecture looks again, rtl and tests stay")
 def _():
     to("rtl"); go(); f = D / "uart/constraints.toml"; f.write_text(f.read_text() + "[synth]\nmax_cells = 9\n"); c = D / "uart/contract.json"

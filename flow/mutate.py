@@ -21,7 +21,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ERROR, FAIL, INCONCLUSIVE, PASS, SKIPPED, constraints, is_package, main_guard, rtl_dir, rtl_files  # noqa: E402
+from common import ERROR, FAIL, INCONCLUSIVE, PASS, SKIPPED, all_rtl, constraints, is_package, main_guard, rtl_dir, rtl_files  # noqa: E402
 from sim import param_sets, run_dir, sby, simulate, tag, test_dirs, top_of  # noqa: E402
 
 # (name, pattern, replacement). Each match site gives one mutant.
@@ -103,9 +103,9 @@ def run_mutant(i: int, mut: dict, rtl: Path, out: Path, blk: str, dirs: list[Pat
     target = work / "rtl" / mut["file"]
     text = target.read_text(encoding="utf-8")
     target.write_text(text[:mut["start"]] + mut["replace"] + text[mut["end"]:], encoding="utf-8")
-    code, detail = simulate(blk, rtl_files(work / "rtl"), dirs, work, quiet=True, first_fail=True)
+    code, detail = simulate(blk, all_rtl(blk, work / "rtl"), dirs, work, quiet=True, first_fail=True)
     result = {PASS: "survived", FAIL: "killed"}.get(code, "invalid")
-    if result == "survived" and equivalent(blk, rtl_files(rtl), rtl_files(work / "rtl"), work):
+    if result == "survived" and equivalent(blk, all_rtl(blk, rtl), all_rtl(blk, work / "rtl"), work):
         result = "equivalent"
     return result, detail
 
@@ -118,7 +118,7 @@ def main() -> int:
     parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2))
     args = parser.parse_args()
     blk, rtl = args.blk, rtl_dir(args.blk)
-    files = rtl_files(rtl)
+    files = rtl_files(rtl)  # only its own are mutated; each child has its own tests
     dirs = test_dirs(blk, "agent")
     if not files or not dirs:
         print(f"skipped: needs RTL in designs/{blk}/rtl and agent tests in designs/{blk}/tb/test_*.py")
@@ -128,7 +128,7 @@ def main() -> int:
         print(f"error: designs/{blk}/constraints.toml needs [gate] mutation_kill_min")
         return ERROR
     out = run_dir("mutate")
-    base, summary = simulate(blk, files, dirs, out / "baseline", quiet=True)
+    base, summary = simulate(blk, all_rtl(blk), dirs, out / "baseline", quiet=True)
     if base != PASS:
         print(f"baseline: agent tests do not pass on the unmutated RTL ({summary}); mutation not measured")
         return FAIL

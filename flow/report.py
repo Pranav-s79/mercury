@@ -7,13 +7,14 @@ import datetime
 import json
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lock  # noqa: E402
 import orchestrate as o  # noqa: E402
 import sim  # noqa: E402
-from common import ERROR, FAIL, PASS, ROOT, block_dir, main_guard  # noqa: E402
+from common import ERROR, FAIL, PASS, ROOT, TOOL, block_dir, main_guard  # noqa: E402
 
 GATE_OF = {"verify": "G1", "synth": "G2", "pd": "G3"}
 
@@ -38,6 +39,17 @@ def requirements(blk: str) -> list[str]:
     return ["| Requirement | What it says | Checked by |", "| --- | --- | --- |"] + [
         f"| {r['id']} | {str(r['text']).replace('|', '/')} | {', '.join(have.get(r['id'], [])) or '**nothing**'} |"
         for r in sim.contract(blk).get("rules") or [] if isinstance(r, dict) and "id" in r and "text" in r]
+
+
+def limits(blk: str) -> str:
+    """The numbers the block is judged by, and which of them nobody has changed since make new."""
+    now, start = o.constraints(blk), tomllib.loads((TOOL / "flow" / "templates" / "constraints.toml").read_text(encoding="utf-8"))
+    out = ["Limits it will be judged by (designs/" + blk + "/constraints.toml):"]
+    for part, key, what in (("sim", "params", "tested at"), ("synth", "max_cells", "most cells"), ("pd", "clock_period_ns", "clock period, ns"), ("pd", "max_area_um2", "most area, um2")):
+        value = now.get(part, {}).get(key)
+        text = ("; ".join(", ".join(f"{k}={v}" for k, v in p.items()) or "the default size only" for p in value or [{}])) if key == "params" else value
+        out.append(f"  {what}: {text}" + ("   <- starter value, is it right for this block?" if value == start[part][key] else ""))
+    return "\n".join(out)
 
 
 def results(blk: str, gate: str) -> list[str]:
@@ -74,7 +86,7 @@ def review(blk: str) -> int:
             else:
                 print("Ports:\n" + "\n".join(f"  {p['dir']:5} {p['name']} [{p['width']}]" for p in c.get("ports", [])))
                 print("\nRequirements:\n" + "\n".join(f"  {r['id']}  {r['text']}" for r in c.get("rules", [])))
-                print(f"\nAll of it, with timing, reset and limits: designs/{blk}/contract.json\n")
+                print("\n" + limits(blk) + f"\n\nAll of it, with timing and reset: designs/{blk}/contract.json\n")
             unclear = entries(blk, "issues.md", "open")
             unclear = [x for x in unclear if x.startswith("- SPEC-")]
             if unclear:

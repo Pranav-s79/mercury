@@ -6,7 +6,7 @@ from pathlib import Path
 
 TOOL = Path(__file__).resolve().parents[1]
 TESTS = ["flow/common.py", "flow/digest.py --selftest", "flow/test_membank.py", "flow/test_runners.py", "flow/test_orchestrate.py",
-         "flow/test_project.py", "flow/test_life.py", "ideas/routing/test_routing.py"]
+         "flow/test_project.py", "flow/test_life.py", "flow/test_tree.py", "ideas/routing/test_routing.py"]
 
 
 def one(test: str) -> tuple[str, int, str]:

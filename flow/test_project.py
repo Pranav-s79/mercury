@@ -28,8 +28,10 @@ ok("a block starts from a spec; bad names and paths are refused")
 
 # workers: 'a' records what it can see, then writes its part
 (proj / "designs/pwm/rtl/p.sv").write_text("module p; endmodule"); (proj / "designs/pwm/tb/test_p.py").write_text("t"); (proj / "designs/pwm/sva/p.sby").write_text("s")
+for f in ("designs/pwm/tb/__pycache__/test_p.pyc", "runs/best/pwm/rtl/best.sv", "runs/best/pwm/tb/best_t.py"):  # copies give it away too
+    (proj / f).parent.mkdir(parents=True, exist_ok=True); (proj / f).write_text("x")
 spy = base / "spy.py"
-spy.write_text("import pathlib,os\nd=pathlib.Path('designs/pwm')\nopen(os.environ['OUT'],'w').write(' '.join(sorted(p.name for p in d.rglob('*') if p.is_file())))\n"
+spy.write_text("import pathlib,os\nd=pathlib.Path('designs/pwm')\nopen(os.environ['OUT'],'w').write(' '.join(sorted(p.name for r in (d, pathlib.Path('runs/best')) for p in r.rglob('*') if p.is_file())))\n"
                "exec(os.environ.get('DO',''))\nopen('docs/blocks/pwm/issues.md','a').write('')\n")
 def workers(*fams):
     names = [f"w{i}" for i in range(len(fams))]; lst = json.dumps(names)
@@ -39,8 +41,8 @@ def workers(*fams):
 out = base / "out"
 def seen(role, do=""): code, text = run("dispatch.py", role, "--blk", "pwm", OUT=str(out), DO=do); return out.read_text().split(), text
 workers("a")
-s, _ = seen("verif"); assert "p.sv" not in s and "test_p.py" in s
-s, _ = seen("rtl"); assert "p.sv" in s and "test_p.py" not in s and "p.sby" not in s
+s, _ = seen("verif"); assert not {"p.sv", "best.sv"} & {*s} and "test_p.py" in s
+s, _ = seen("rtl"); assert "p.sv" in s and not {"test_p.py", "p.sby", "test_p.pyc", "best_t.py"} & {*s}
 assert (proj / "designs/pwm/rtl/p.sv").is_file() and (proj / "designs/pwm/tb/test_p.py").read_text() == "t" and not (proj / "runs/.hidden").exists()
 ok("test writer cannot see the RTL, RTL writer cannot see the tests, and both come back")
 seen("rtl", "(d/'tb').mkdir(exist_ok=True); (d/'tb/test_p.py').write_text('forged')")

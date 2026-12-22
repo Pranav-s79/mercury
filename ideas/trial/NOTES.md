@@ -40,9 +40,9 @@ this test. The session stood in for the owner; its approvals are recorded as `tr
 | Agents had to hunt for the failing run | the prompt names the failed check and its log |
 
 ## Still open
-- **A wrong lesson sticks.** Triage wrote a false one into `memory/triage.md`, which every later run would have read. The owner caught it by reading. Idea: new lessons wait until the owner accepts them.
+- (fixed) A wrong lesson stuck: triage wrote a false one that every later run would have read. New lessons now wait for a person.
 - The cheapest model is weak at triage. Its instructions are tighter now, not retried.
 - The RTL author's decision entry tells the test writer how the design is built, though not its code.
 - In session mode the token count depends on someone passing `TOKENS=`, so a budget can be undercounted.
-- `metrics.json` is typed by the agent; the gate should write it.
+- (fixed) `metrics.json` was typed by the agent; the gate writes it now.
 - One small block. No integration, no PD, and no second person yet.

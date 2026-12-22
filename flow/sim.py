@@ -21,7 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import (ERROR, FAIL, INCONCLUSIVE, PASS, ROOT, SKIPPED, FlowError, block_dir, combine,  # noqa: E402
-                    constraints, is_package, main_guard, new_run, rtl_dir, rtl_files)
+                    all_rtl, constraints, is_package, main_guard, new_run, rtl_dir)
 
 
 def run_dir(name: str) -> Path:
@@ -46,7 +46,7 @@ def tag(params: dict) -> str:
 
 
 def need_rtl(blk: str, rtl: Path | None) -> list[Path] | None:
-    files = rtl_files(rtl or rtl_dir(blk))
+    files = all_rtl(blk, rtl)
     if not files:
         print(f"skipped: no .sv/.v files in {(rtl or rtl_dir(blk))}")
         return None
@@ -273,18 +273,26 @@ def formal(blk: str) -> int:
     if not scripts:
         print(f"skipped: no .sby in designs/{blk}/sva/")
         return SKIPPED
-    if not rtl_files(rtl_dir(blk)):
+    if not (files := all_rtl(blk)):
         print(f"error: designs/{blk}/sva has .sby files but rtl/ is empty")
         return ERROR
     out, codes = run_dir("formal"), []
     # Run on a copy, so ../rtl/ in a .sby file resolves even while the RTL is hidden from its author.
     shutil.copytree(block_dir(blk) / "sva", out / "src" / "sva", dirs_exist_ok=True)
     shutil.copytree(rtl_dir(blk), out / "src" / "rtl", dirs_exist_ok=True)
+    for path in files:  # the blocks inside this one
+        here = out / "src" / "rtl" / path.name
+        if here.is_file() and here.read_bytes() != path.read_bytes():
+            print(f"error: two different RTL files are called {path.name}; one of the blocks has to rename its own")
+            return ERROR
+        shutil.copyfile(path, here)
     for script in scripts:
         if re.search(r"^\s*(\w+:\s*)?mode\s+prep\b", script.read_text(encoding="utf-8"), re.M):
             print(f"error: {script.name} uses mode prep, which proves nothing")
             codes.append(ERROR)
             continue
+        copy = out / "src" / "sva" / script.name  # packages first: a plain *.sv would go by name
+        copy.write_text(script.read_text(encoding="utf-8").replace("rtl/*.sv", " ".join(f"rtl/{p.name}" for p in files)), encoding="utf-8")
         prefix = out / f"formal_{script.stem}"
         sby_log = out / f"{script.stem}.log"  # hundreds of progress lines; show only what went wrong
         with sby_log.open("w") as stream:

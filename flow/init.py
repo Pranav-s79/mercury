@@ -54,6 +54,8 @@ def project(root: Path) -> int:
         put(root / "memory" / lessons.name, lessons.read_text(encoding="utf-8"))
     for folder in ("designs", "docs/adr", "docs/blocks", "runs"):
         (root / folder).mkdir(parents=True, exist_ok=True)
+    if str(root).startswith("/mnt/"):
+        print("  tip: everything runs about 20 times faster on WSL's own disk (a folder under ~) than on a Windows drive")
     print("next: write a spec, then make new BLK=<name> SPEC=<file>")
     return PASS
 

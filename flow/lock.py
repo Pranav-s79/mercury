@@ -25,7 +25,8 @@ LOCK = ROOT / "flow" / "lock.json"
 SIGNED = ROOT / "flow" / "signed"
 COPIED = ("spec.md", "constraints.toml", "contract.json")
 # Parts of a contract that do not say what the block does. Limits and test settings are judged by the gates.
-NOT_BEHAVIOUR = {"ppa", "tested_params", "verification", "status", "spec", "reference_model", "spec_line"}
+BOOKKEEPING = {"status", "spec_line"}
+NOT_BEHAVIOUR = BOOKKEEPING | {"ppa", "tested_params", "verification", "spec", "reference_model"}
 
 
 def locked_files(blk: str) -> list[Path]:
@@ -44,15 +45,18 @@ def rev(blk: str) -> int:
     return load().get(blk, {}).get("rev", 0)
 
 
+def without(x, keys: set[str]):
+    """The same JSON value with these keys left out at every level."""
+    if isinstance(x, dict):
+        return {k: without(v, keys) for k, v in x.items() if k not in keys}
+    return [without(v, keys) for v in x] if isinstance(x, list) else x
+
+
 def contract_hash(text: str, leave_out: set[str]) -> str:
-    def clean(x):
-        if isinstance(x, dict):
-            return {k: clean(v) for k, v in x.items() if k not in leave_out}
-        return [clean(v) for v in x] if isinstance(x, list) else x
     try:
-        text = json.dumps(clean(json.loads(text)), sort_keys=True)
+        text = json.dumps(without(json.loads(text), leave_out), sort_keys=True)
     except ValueError:
-        pass
+        text = text.replace("\r\n", "\n")
     return hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -65,8 +69,8 @@ def changes(blk: str, since: int, names: tuple[str, ...], until: int | None = No
             path = (block_dir(blk) if n is None else SIGNED / blk / f"rev{n}") / name
             text = path.read_text(encoding="utf-8") if path.is_file() else ""
             if name.endswith(".json"):
-                try:  # one value per line, whatever way it was written
-                    text = json.dumps(json.loads(text), indent=1)
+                try:  # one value per line; a moved line number would make every rule look changed
+                    text = json.dumps(without(json.loads(text), BOOKKEEPING), indent=1)
                 except ValueError:
                     pass
             sides.append(text.splitlines())

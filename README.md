@@ -1,8 +1,49 @@
-# agentflow bench
+# agentflow
 
-A gated agent flow for small chips: spec, arch, RTL, verif, synth, PD. Agents propose, tools judge, scripts gate. Every model is named by tier, never by vendor.
+Give it a written spec for a chip block. AI agents write the contract, the RTL and the tests, scripts check every step, and it stops where a
+person has to decide. It runs from the AI session you already have open, or with agent programs on your machine. No model is named anywhere but in
+one settings file.
 
-**No agent role runs until Pranav says go (Dec 21).** `dispatch.py --dry-run` and running stock tools on the reference design are fine.
+## Start
+
+Once per machine: the setup below. Once per project, from inside WSL, with this folder cloned next to it:
+
+```bash
+python3 ../<this folder>/flow/init.py project .     # adds a Makefile, settings and rules; never overwrites a file
+make new BLK=fifo SPEC=notes/fifo.md                # starts a block; then fill in designs/fifo/constraints.toml
+```
+
+Then open your AI session in the project and say "run the fifo block". It reads the project's `AGENTS.md` and does the rest, asking you before
+anything is approved. Or run `make go BLK=fifo` yourself.
+
+## The commands
+
+| You want to | Command |
+| --- | --- |
+| See where everything stands | `make` |
+| Let it work until it needs you | `make go BLK=x` (`UPTO=rtl` to stop early, `ONCE=1` for one step) |
+| Pause, and carry on later | `make stop`, or `make stop NOW=1` at once; then `make go` |
+| See what you are asked to decide | `make review BLK=x` |
+| Decide | `make approve BLK=x`, or `make reject BLK=x WHY="too big"` |
+| Bring in a new spec, at any moment | `make change BLK=x SPEC=new.md`, or `WHY="one changed requirement"` |
+| Get the sign-off page | `make report BLK=x` |
+| Keep or drop what the agents say they learned | `make lessons`, then `KEEP="ids"` or `DROP="ids"` |
+| Try again after it got stuck | `make retry BLK=x` |
+
+**Where it stops:** for your signature on the contract, then after architecture, verification and PD. Change that per block in
+`designs/<blk>/flow.toml`; the settings are listed at the top of `flow/orchestrate.py`. Approvals are recorded under your git name.
+
+**When the spec changes:** the request is logged, the contract is updated, and you sign only what is different. Then each stage is redone only if
+the change touches what it was based on. Its agent gets the difference and its own earlier work, not a blank page. If only a limit changed, the
+RTL and the tests stay and only the checks rerun.
+
+**What "done" means:** every requirement in the contract is named by a passing test, the ports match the contract, injected bugs are caught, and the
+sign-off page lists who accepted what, with a reason for every check that was skipped.
+
+**Blocks inside blocks:** list them as `children` in the parent's `constraints.toml`. The parent waits until they are verified, is wired from their
+contracts, and is checked with their real RTL. When a child changes, the parent is checked again.
+
+**Not in it yet:** code coverage, clock-domain-crossing checks, and physical design of a parent with its children.
 
 ## Setup (WSL2 Ubuntu 24.04)
 
@@ -18,53 +59,30 @@ make versions                          # writes env/versions.txt
 
 The dispatcher ignores any agent CLI that resolves to a Windows binary under `/mnt/`. Agents must run inside Linux.
 
-## Using it in your own repo
+**Keep projects on WSL's own disk** (`~/...`), not under `/mnt/c`: the same command took 0.05 s there and 1 to 1.5 s on `/mnt/c`, sometimes far longer.
 
-Once per project, from inside WSL, with this folder cloned somewhere next to it:
+To use agent programs instead of an open session, copy `flow/tiers.toml` to `~/.config/agentflow/tiers.toml` and edit it. Which workers you
+have is personal: a project can never supply a command to run.
 
-```bash
-python3 <this folder>/flow/init.py project .     # adds a Makefile, settings and rules; never overwrites a file
-make new BLK=fifo SPEC=notes/fifo.md             # starts a block from a spec; then edit designs/fifo/constraints.toml
-make next                                        # what is next, for every block
-```
+## Working on the tool itself
 
-The work can be done by the AI session you already have open. Ask it to run the block, and it follows the project's `AGENTS.md`:
-`make go BLK=fifo WORKER=session` in the background, then `make job`, one fresh sub-agent per job, `make done`.
-It asks you before anything is signed or approved, and approvals are recorded under your git name.
-
-To use agent CLIs instead, copy `flow/tiers.toml` to `~/.config/agentflow/tiers.toml` and edit it. Which workers you have is personal: a
-project can never supply a command to run.
-
-## Running a block
-
-```bash
-make sign BLK=t1-uart                      # you accept the contract and the open readings of the spec
-```
-
-```bash
-make next                                  # where every block stands; runs nothing
-make go BLK=t1-uart                        # work until a person is needed (UPTO=rtl to stop early, ONCE=1 for one step)
-make approve BLK=t1-uart STAGE=arch        # or: make reject BLK=t1-uart STAGE=arch WHY="too big"
-make retry BLK=t1-uart                     # after it got stuck
-```
-
-By default it stops for your signature on the contract, then after architecture, verification and PD. The owner changes that per block in
-`designs/<blk>/flow.toml`; the settings are listed at the top of `flow/orchestrate.py`.
+**No agent role runs until Pranav says go (Dec 21).** `dispatch.py --dry-run` and running stock tools on the reference design are fine.
 
 ## Targets
 
-All targets take `BLK=<blk>` (default `t1-uart`). Each one prints a digest of 60 lines or less and writes the full log to `runs/<id>/full.log`.
+All targets take `BLK=<blk>` (not needed when the project has one block). Each one prints a digest of 60 lines or less and writes the full log to `runs/<id>/full.log`.
 
 | Target | What it runs |
 | --- | --- |
 | `recall` | `Q="words or ids"`: search every block's decisions, issues, contracts, ADRs and lessons; no `Q` prints the block's summary |
 | `ref` | the contract lists its ports; the reference model passes its own self-check |
-| `lint` | `verilator --lint-only -Wall` at every param set |
+| `lint` | `verilator --lint-only -Wall` at every param set, and the RTL's ports against the contract |
 | `sim` | cocotb on Icarus (`-g2012`, timescale 1ns/1ps) at every param set; `TESTS=public\|agent\|all` |
 | `formal` | every `sva/*.sby`; PASS with no unreached cover |
+| `trace` | every rule in the contract is named by a test that passes, or by a formal check |
 | `synth` | yosys `synth -flatten` + `check -assert`; no latches, no blackboxes, cells under `max_cells` |
 | `mutate` | operator mutants of `rtl/` against the agent tests in `tb/test_*.py`; kill rate vs `mutation_kill_min` |
-| `gate0`..`gate3` | G0 lock + contract; G1 lock, lint, sim, formal, mutation; G2 synth; G3 PD metrics on every seed |
+| `gate0`..`gate3` | G0 lock + contract; G1 lock, lint, sim, formal, trace, mutation; G2 synth; G3 PD metrics on every seed |
 | `pd` | `PD=1` ORFS through placement (not gated), `PD=2` full flow; `SEED=n` |
 | `grade` | the hidden grader in `../agentflow-hidden/` (humans only; refused inside an agent run) |
 | `agents-check` | no model named outside `flow/tiers.toml`, dispatcher self-test, dry-run of every role |
@@ -72,7 +90,7 @@ All targets take `BLK=<blk>` (default `t1-uart`). Each one prints a digest of 60
 
 Exit codes: 0 pass, 1 fail, 2 error, 3 inconclusive, 4 skipped. `make` reports any nonzero code as a failure. The digest's first line (`== name: exit N`) carries the flow code, and scripts called directly return it unchanged.
 
-Locked files (`designs/<blk>/spec.md`, `constraints.toml`, `contract.json`, `tb/public/*`) are signed by the block's owner with `make sign BLK=<blk>`. Every gate rechecks the lock.
+Locked files (`designs/<blk>/spec.md`, `constraints.toml`, `contract.json`, `ref/*.py`, `tb/public/*`) are signed by the block's owner with `make sign BLK=<blk>`. Every gate rechecks the lock.
 
 ## Tiers and dispatch
 
@@ -90,7 +108,7 @@ The dispatcher:
 - reverts any write outside the role's `writes:` (`bounds_violation`);
 - keeps a copy of anything it reverts in `runs/<id>/reverted/`, and allows one run at a time;
 - fails a run that should have touched the ledger and didn't (`ledger_not_updated`), left a bad id (`ledger_malformed`) or fails the role's own check (`check_failed`);
-- caps `memory/<role>.md` at 200 lines;
+- holds new lessons back until a person keeps them (`make lessons`), and caps `memory/<role>.md` at 200 lines;
 - appends one line per run to `runs/runs.jsonl` with backend, family, model, tokens, cost and wall time.
 
 rtl escalates to high once 2 RTL versions of the block have failed G1.

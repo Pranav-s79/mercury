@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import argparse
 import datetime
-import hashlib
 import json
 import os
 import shutil
@@ -457,7 +456,7 @@ def dispatch(args: argparse.Namespace) -> int:
     stamp = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
     ACTIVE.write_text(json.dumps({"run_id": run_id, "role": args.role, "block": blk, "tier": tier, "backend": name, "family": backend["family"],
                                   "prompt_chars": len(prompt), "time": stamp, "writes": meta["writes"], "memory": lessons_before,
-                                  "files": {p: hashlib.sha256(data).hexdigest() for p, data in before.items()}}), encoding="utf-8")
+                                  "files": {p: sha256(ROOT / p) for p in before}}), encoding="utf-8")
     stoppable()
     env = os.environ | cli_env(backend, meta) | {"AGENTFLOW_ROLE": args.role, "AGENTFLOW_BLK": blk,
                                                  "AGENTFLOW_RUN_ID": run_id, "AGENTFLOW_TIER": tier}

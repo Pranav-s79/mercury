@@ -27,7 +27,7 @@ import os, sim  # noqa: E401
 fake, blk = d / "bin", d / "blk"
 for sub in (fake, blk / "sva", blk / "rtl", d / "o"): sub.mkdir(parents=True)
 (blk / "sva/t.sby").write_text("[options]\nmode bmc\n"); (blk / "rtl/t.v").write_text("module t; endmodule")
-sim.block_dir, sim.rtl_dir, old_path = (lambda b: blk), (lambda b: blk / "rtl"), os.environ["PATH"]
+sim.block_dir, sim.rtl_dir, sim.all_rtl, old_path = (lambda b: blk), (lambda b: blk / "rtl"), (lambda b: [blk / "rtl/t.v"]), os.environ["PATH"]
 def formal(script: str) -> int:
     out = Path(tempfile.mkdtemp()); (fake / "sby").write_text(f"#!/bin/sh\np=$3\nt() {{ mkdir ${{p}}_$1; [ -z $2 ] || echo $2 > ${{p}}_$1/status; }}\n{script}\n"); (fake / "sby").chmod(0o755)
     sim.run_dir = lambda name: out

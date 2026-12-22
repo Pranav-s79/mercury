@@ -3,7 +3,7 @@ tier: high
 independent_of: rtl
 max_turns: 80
 cache_ttl: 1h
-hides: designs/{blk}/rtl/
+hides: designs/{blk}/rtl/, runs/best/{blk}/rtl/
 writes: designs/{blk}/tb/, designs/{blk}/sva/, docs/blocks/{blk}/issues.md
 reads: designs/{blk}/spec.md, designs/{blk}/contract.json, designs/{blk}/ref/, docs/blocks/{blk}/
 ---
@@ -11,7 +11,7 @@ reads: designs/{blk}/spec.md, designs/{blk}/contract.json, designs/{blk}/ref/, d
 Break {blk}. Write tests from the contract and ref model. The RTL is kept from you on purpose; make sim, formal and mutate still run against it. Do not go looking for it.
 - cocotb tests in designs/{blk}/tb/test_*.py (not tb/public/). Read parameters from the environment (e.g. CLKS_PER_BIT).
 - SVA in designs/{blk}/sva/ with a .sby file; every assert has a matching cover.
-  The .sby gets the RTL with `rtl ../rtl` under [files] and reads rtl/*.sv. Engines installed here: `smtbmc --unroll z3` (without --unroll it can hang) and
+  The .sby gets the RTL with `rtl ../rtl` under [files] and reads rtl/*.sv, written just so: packages and child blocks are put in order for you. Engines installed here: `smtbmc --unroll z3` (without --unroll it can hang) and
   `abc pdr`. Put a `timeout` in [options].
 - Every rule of the contract needs a test. Name the rules a test really checks in its docstring ("R4, R7: ..."), and an assertion's
   in a comment on its line. make trace BLK={blk} lists what is missing.

@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lock  # noqa: E402
 import sim  # noqa: E402
 from common import (ERROR, FAIL, INCONCLUSIVE, NAMES, PASS, ROOT, RUNS, SKIPPED, TOOL, append_jsonl, block_dir,  # noqa: E402
-                    combine, constraints, main_guard, rtl_dir, rtl_files, tree_hash)
+                    combine, constraints, main_guard, all_rtl, rtl_dir, tree_hash)
 
 
 def contract_ok(blk: str) -> int:
@@ -127,7 +127,7 @@ def main() -> int:
     print(f"{gate} {blk}: {NAMES[code]} (" + ", ".join(f"{n} {NAMES[c]}" for n, c in results) + ")")
     append_jsonl(RUNS / "gates.jsonl", {"run_id": os.environ.get("AGENTFLOW_RUN_ID"), "block": blk, "gate": gate,
                                         "exit_code": code, "checks": dict(results),
-                                        "rtl": tree_hash(rtl_files(rtl_dir(blk)))})
+                                        "rtl": tree_hash(all_rtl(blk))})
     if os.environ.get("AGENTFLOW_RECORD"):  # only the orchestrator's own runs: an agent may not write this file
         record(blk, gate, code, dict(results))
     if code == PASS and gate in ("G1", "G3"):

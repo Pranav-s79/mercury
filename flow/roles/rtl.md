@@ -5,7 +5,7 @@ independent_of: verif
 max_turns: 80
 cache_ttl: 5m
 check: lint
-hides: designs/{blk}/tb/test_*.py, designs/{blk}/sva/
+hides: designs/{blk}/tb/test_*.py, designs/{blk}/tb/__pycache__/, designs/{blk}/sva/, runs/best/{blk}/tb/, runs/best/{blk}/sva/
 writes: designs/{blk}/rtl/, docs/blocks/{blk}/decisions.md, docs/blocks/{blk}/issues.md
 reads: designs/{blk}/spec.md, designs/{blk}/contract.json, docs/blocks/{blk}/, docs/adr/*-{blk}-*.md
 ---

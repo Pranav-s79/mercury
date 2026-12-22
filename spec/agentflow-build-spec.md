@@ -124,7 +124,7 @@ One fresh agent instance per role per block. `{blk}` (and `{sub}` for the integr
 | spec | high | contract.json, ref/, ledger | contract.json parses, `make ref` passes, every ambiguity logged as SPEC-n; then Pranav signs the lock (G0) |
 | arch | high | decisions.md, docs/adr/ | at most 2 options, each with a PD-0 estimate, the pick written as an ADR; simpler wins a tie |
 | rtl | medium → high | rtl/, decisions.md, issues.md | make lint clean; never edits tb/, sva/ or constraints |
-| verif | high, `independent_of: rtl` | tb/, sva/, issues.md, metrics.json | cocotb vs ref model, SVA with a cover per assert, mutation kill of 95% or more; reports first divergent cycle and a 20-cycle window; never fixes RTL |
+| verif | high, `independent_of: rtl` | tb/, sva/, issues.md | cocotb vs ref model, SVA with a cover per assert, mutation kill of 95% or more; reports first divergent cycle and a 20-cycle window; never fixes RTL |
 | triage | low | issues.md | failures grouped, deduped and routed with log paths; no fixes |
 | synth | medium | pd/, metrics.json, decisions.md | make synth, gate2 and pd PD=1 read; gains only above seed noise |
 | pd | medium | pd/config.mk, metrics.json, decisions.md | 4 to 8 variants per round, each on 3 or more seeds, G3 on every seed |
@@ -142,9 +142,9 @@ Turn caps: spec 60, arch 40, rtl 80, verif 80, triage 20, synth 40, pd 60, integ
 3. Author vs reviewer: with `independent_of: rtl`, skip the family of the last run that changed the block's `rtl/`, whatever its exit code. If no backend is left: with `independence = "agent"` (the default) use the best one of the same family and say so; with `"family"` (this bench) exit 2. Files matching the role's `hides:` are moved to a private folder under `runs/` for the length of the run. Reasons: `ideas/two-agents/NOTES.md`.
 4. Build the prompt in two parts:
    - **Pinned prefix** (target 12,000 chars): AGENTS.md pointer, role body, writable paths, sources to open, constraints.toml. In another repo the full AGENTS.md is included.
-   - **Volatile part:** the block's memory summary (6,000 chars), the `make recall` hint naming its neighbours, and role memory. `--memory full` adds this role's earlier transcripts for the block (200,000 chars); `--memory none` drops the summary and the hint.
+   - **Volatile part:** the block's memory summary (6,000 chars), the `make recall` hint naming its neighbours, role memory, what changed in the signed files since this role last finished the block, and a note if its last run was stopped partway. `--memory full` adds this role's earlier transcripts for the block (200,000 chars); `--memory none` drops the summary and the hint.
 5. Snapshot every bench file (`git ls-files -co --exclude-standard`). After the run, any created, changed or deleted file outside `writes:` is restored or removed, with a copy kept in `runs/<id>/reverted/`. The run fails with `bounds_violation`. Only one run may be active at a time.
-6. Fail with `ledger_not_updated` if the role writes under `docs/blocks/<blk>/` but changed nothing there. Fail with `memory_over_cap` if `memory/<role>.md` exceeds 200 lines (never truncate silently). Fail with `ledger_malformed` on a missing, duplicate or dangling id, and with `check_failed` if the role's `check:` (rtl: lint, spec: ref) does not pass.
+6. Fail with `ledger_not_updated` if the role writes under `docs/blocks/<blk>/` but changed nothing there. New lines in `memory/<role>.md` are taken out and held in `memory/lessons.jsonl` until a person runs `make lessons KEEP="ids"`. Fail with `memory_over_cap` if `memory/<role>.md` exceeds 200 lines (never truncate silently). Fail with `ledger_malformed` on a missing, duplicate or dangling id, and with `check_failed` if the role's `check:` (rtl: lint, spec: ref) does not pass.
 7. Parse usage:
    - `single-json` workers: input, output, cache read and cache write tokens, cost, turns.
    - `events` workers: `turn.completed` events, with cached tokens subtracted from input.
@@ -156,7 +156,14 @@ Agent runs get `AGENTFLOW_ROLE`, `AGENTFLOW_BLK` and `AGENTFLOW_RUN_ID` in their
 
 ## Orchestrator
 
-`make next | go | sign | approve | reject | retry` (`flow/orchestrate.py`) walks a block through spec, signature, arch, rtl, tests, G1, G2, pd with G3, and docs. It calls a role only when a stage is due or a gate failed, and stops where `designs/<blk>/flow.toml` says. State is `flow/state/<blk>.json`, committed. Refused inside an agent run. Reasons and limits: `ideas/orchestrator/NOTES.md`.
+`make next | go | stop | change | review | sign | approve | reject | retry | report` (`flow/orchestrate.py`) walks a block through spec, signature, arch, rtl, tests, G1, G2, pd with G3, and docs. It calls a role only when a stage is due or a gate failed, and stops where `designs/<blk>/flow.toml` says. State is `flow/state/<blk>.json`, committed. Refused inside an agent run. Reasons and limits: `ideas/orchestrator/NOTES.md`.
+
+- **Stop:** `make stop` ends after the current job, `NOW=1` kills the agent and waits until it is gone. Ctrl-C and a closed terminal do the same. After a crash the next `make go` first puts right what the lost run left behind. An unfinished stage carries on from its files.
+- **Change:** `make change` works at any time, also during a job. It logs CHG-n in `docs/blocks/<blk>/changes.md` with who and why, and updates `spec.md`. The spec role updates the contract and the owner signs the difference as a new revision (copies in `flow/signed/<blk>/rev<n>/`).
+- **What is redone:** architecture, if any part of the contract changed; RTL and tests, only if the behaviour changed (not limits, test settings or wording); the gates, if anything they check changed. `make approve` keeps a stage whose basis changed when the person says it still holds.
+- **Skipped checks** are accepted only with a reason (`WHY=`), which goes on the sign-off page.
+- **Sign-off page:** `make report` writes `docs/signoff/<blk>.md` by script, from the gate results.
+- Reasons, tests and sources: `ideas/change-and-resume/NOTES.md`.
 
 ## Use in other repos
 
@@ -181,18 +188,20 @@ The run folder is passed on as `AGENTFLOW_RUN_DIR`, so build products land next 
 | Gate | Checks | Pass rule |
 | --- | --- | --- |
 | G0 | lock, contract | Hashes match the human signature; contract.json parses to an object. |
-| G1 | lock, lint, sim, formal, mutation | `verilator --lint-only -Wall` clean at every param set. Public and agent cocotb tests pass at every param set. sby PASS with no unreached cover (skipped if there is no .sby; `mode prep` is an error). Mutation kill rate at or above `mutation_kill_min`. |
+| G1 | lock, lint, sim, formal, trace, mutation | `verilator --lint-only -Wall` clean at every param set, and the ports of the RTL match the contract. Every rule id in the contract is named by a passing test or a formal check. Public and agent cocotb tests pass at every param set. sby PASS with no unreached cover (skipped if there is no .sby; `mode prep` is an error). Mutation kill rate at or above `mutation_kill_min`. |
 | G2 | lock, synth | yosys `synth -flatten` and `check -assert` at every param set. No latches, no non-`$` cells (blackboxes), cells at or under `max_cells`, nonzero cells. |
 | G3 | lock, pd | For every PD-2 seed in `pd/metrics.json`: setup slack at or above `setup_margin_frac × clock_period_ns`, hold 0 or more, DRC 0, LVS 0, area at or under budget. Fewer than 3 seeds gives 3. A metric with no key in `metric_keys` is skipped. |
 
 - **G1 order:** mutation is not run once lint, sim or formal has failed. Every gate appends its result and an RTL hash to `runs/gates.jsonl`.
-- **Packages:** files that declare a package compile first. Constants of a shared package that the block does not use are neither linted as unused nor mutated.
+- **Children:** every check compiles the block with the RTL of the blocks inside it; only its own RTL is mutated. New RTL in a child makes the parent's gates due again.
+- **Packages:** files that declare a package compile first, in formal too. Constants of a shared package that the block does not use are neither linted as unused nor mutated.
 - **Gate result:** any fail gives 1, otherwise any error gives 2, all skipped gives 4, some skipped or inconclusive gives 3, else 0.
 - **Best copy:** on a G1 or G3 pass, rtl, tb and `pd/config.mk` are copied to `runs/best/<blk>/` with the source run id.
-- **Lock:** locked files are `designs/<blk>/spec.md`, `constraints.toml`, `contract.json` and `tb/public/*`. The owner signs with `make sign BLK=<blk>`, which also marks the open SPEC readings as accepted. A stub contract cannot be signed.
+- **Lock:** locked files are `designs/<blk>/spec.md`, `constraints.toml`, `contract.json`, `ref/*.py` and `tb/public/*`; line endings do not count. The owner signs with `make sign BLK=<blk>`, which also marks the open SPEC readings and CHG requests as accepted. A stub contract cannot be signed.
 - **Mutation (`mutate.py <blk> [--max N] [--seed S]`):**
   - Operators: `==`/`!=`, `1'b0`/`1'b1`, `+ 1`/`- 1`, `&&`/`||`, dropped `~`, `<<`/`>>`, sized decimal constant + 1, last bit of a binary constant.
   - Comments are skipped, and a random sample of 80 is taken by default.
+  - A survivor that formal proves identical to the original is left out.
   - Agent tests (`tb/test_*.py`) must pass on the unmutated RTL first.
   - A mutant that fails to compile counts neither way.
 - **Simulation:** builds pass `-g2012` and `timescale=("1ns","1ps")` to the cocotb runner, test folders go on `sys.path` before the runner is called, and failures are read from JUnit XML, never from the exit code.

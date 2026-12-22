@@ -41,7 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dispatch  # noqa: E402
 import lessons  # noqa: E402
 import lock  # noqa: E402
-from common import (BUSY, ERROR, FAIL, INCONCLUSIVE, PASS, ROOT, RUNS, SKIPPED, TOOL, FlowError, agent_env, block_dir,  # noqa: E402
+from common import (BUSY, ERROR, FAIL, INCONCLUSIVE, PASS, ROOT, RUNS, SKIPPED, TOOL, FlowError, agent_env, all_rtl, block_dir,  # noqa: E402
                     constraints, held, main_guard, person, sha256, stoppable)
 from membank import Bank  # noqa: E402
 
@@ -97,7 +97,9 @@ def matches(blk: str, patterns: list[str]) -> list[Path]:
     for p in patterns:
         if p in ("CONTRACT", "BEHAVIOUR"):
             continue  # hashed by inputs()
-        if p == "ADR":
+        if p == "rtl/*":  # with the RTL of the blocks inside: when one of those changes, this one is checked again
+            found += [*base.glob(p), *all_rtl(blk)]
+        elif p == "ADR":
             longer = [d.name for d in base.parent.iterdir() if d.name.startswith(f"{blk}-")]  # fifo must not claim fifo-async's
             found += [f for f in (ROOT / "docs" / "adr").glob(f"[0-9]*-{blk}-*.md")
                       if not any(f"-{name}-" in f.name for name in longer)]
@@ -119,7 +121,7 @@ def produced(blk: str, stage: str) -> bool:
 
 def inputs(blk: str, stage: str) -> str:
     text = "".join(f"{f.relative_to(ROOT).as_posix()} {sha256(f)}\n" for f in matches(blk, STAGES[stage][2]))
-    for token, leave_out in (("CONTRACT", {"spec_line", "status"}), ("BEHAVIOUR", lock.NOT_BEHAVIOUR)):
+    for token, leave_out in (("CONTRACT", lock.BOOKKEEPING), ("BEHAVIOUR", lock.NOT_BEHAVIOUR)):
         if token in STAGES[stage][2]:
             for name in (blk, *(children(blk) if token == "BEHAVIOUR" else ())):  # a parent is wired from its children's
                 path = ROOT / "designs" / name / "contract.json"
@@ -210,7 +212,7 @@ def survey(blk: str, cfg: dict, state: dict, seen: tuple = ()) -> dict[str, tupl
         elif not rec and made and produced(blk, stage):
             out[stage] = ("wait", "files are already there; approve to keep them, or reject to have them redone")
         else:
-            why = "stopped partway; carries on from what is there" if rec.get("running") else "rejected" if rec.get("rejected") else "the files it was based on changed" if rec and not current else f"round {rec['tries'] + 1}" if rec.get("tries") else ""
+            why = "stopped partway; carries on from what is there" if rec.get("running") else "rejected" if rec.get("rejected") else ("the spec or its limits changed" if stage == "spec" else "what it was based on changed") if rec and not current else f"round {rec['tries'] + 1}" if rec.get("tries") else ""
             out[stage] = ("ready", why)
     return out
 
@@ -347,6 +349,9 @@ def step(blk: str, stage: str, state: dict) -> tuple[int, str]:
             tries = 0
     else:
         code = run_role(doer, blk)
+        if code < 0:  # killed from outside, which says nothing about the work
+            print(f"{blk}: the {doer} job was killed; make go BLK={blk} carries on from there")
+            code = ERROR
         if code == PASS and STAGES[stage][3] and not produced(blk, stage):
             print(f"{blk}: {stage} said it finished but left no {' or '.join(STAGES[stage][3])}")
             code = FAIL
@@ -355,7 +360,8 @@ def step(blk: str, stage: str, state: dict) -> tuple[int, str]:
             code = run_gate("G3", blk)[0]
             tries = 0 if code in (PASS, INCONCLUSIVE) else before.get("tries", 0) + 1
     if code != ERROR:  # a missing tool or worker is not a round
-        record(blk, stage, {"inputs": inputs(blk, stage), "result": code, "tries": tries, "by": person(), "rev": lock.rev(blk),
+        seen = lock.rev(blk) if not tries else before.get("rev", 0)  # until it is done, the next run needs the difference too
+        record(blk, stage, {"inputs": inputs(blk, stage), "result": code, "tries": tries, "by": person(), "rev": seen,
                             "at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")})
     return code, message
 
