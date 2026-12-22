@@ -102,8 +102,16 @@ def team(remote: str, lead: str) -> int:
     top, prefix = Path(shared.git("rev-parse", "--show-toplevel")), shared.git("rev-parse", "--show-prefix")
     asked = lambda *a: subprocess.run(["git", *a], cwd=TOOL, capture_output=True, text=True).stdout.strip()  # noqa: E731
     tool = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(\.git)?/?$", asked("remote", "get-url", "origin"))
-    put(top / ".github" / "workflows" / "agentflow.yml", (HERE / "workflow.yml").read_text(encoding="utf-8").replace("{branch}", here)
-        .replace("{tool}", tool[1] if tool else "OWNER/REPOSITORY-OF-AGENTFLOW").replace("{commit}", asked("rev-parse", "HEAD") or "main").replace("{prefix}", prefix))
+    flow, commit = top / ".github" / "workflows" / "agentflow.yml", asked("rev-parse", "HEAD") or "main"
+    before = flow.read_text(encoding="utf-8") if flow.is_file() else ""
+    put(flow, (HERE / "workflow.yml").read_text(encoding="utf-8").replace("{branch}", here)
+        .replace("{tool}", tool[1] if tool else "OWNER/REPOSITORY-OF-AGENTFLOW").replace("{commit}", commit).replace("{prefix}", prefix))
+    moved = re.sub(r"(?m)^(\s*ref: )[0-9a-f]{40}\b", rf"\g<1>{commit}", before)
+    if moved != before:
+        flow.write_text(moved, encoding="utf-8", newline="\n")
+        print(f"  this project now uses agentflow {commit[:7]}, the one you have; push it, and make tells the others")
+    if (ROOT / "AGENTS.md").is_file() and (ROOT / "AGENTS.md").read_text(encoding="utf-8") != (HERE / "AGENTS.md").read_text(encoding="utf-8"):
+        print(f"  AGENTS.md is not the one this version comes with; compare it with {HERE / 'AGENTS.md'}")
     if not tool:
         print("  fill in where agentflow itself lives in .github/workflows/agentflow.yml")
     if lead:

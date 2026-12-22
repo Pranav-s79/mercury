@@ -51,6 +51,8 @@ assert "not shared yet" in (run("ana", "init.py", "project"), o("ana", "sync", c
 sh(f"git remote add origin {hub}", base / "ana"); assert "LEAD is a GitHub name" in run("ana", "init.py", "team", "origin", "lea; rm", code=2)
 t = run("ana", "init.py", "team", "origin", "@lea"); assert "git push -u origin main" in t and run("ana", "init.py", "team", "origin", "@lea") and (base / "ana/agentflow.toml").read_text().count("team =") == 1
 flow = (base / "ana/.github/workflows/agentflow.yml").read_text(); assert 'branches: ["main"]' in flow and "{" not in flow.replace("{{", "") and "/designs/*/flow.toml @lea" in (base / "ana/.github/CODEOWNERS").read_text()
+w = base / "ana/.github/workflows/agentflow.yml"; w.write_text(re.sub("ref: .*", "ref: " + "a" * 40, flow)); sh("git init -q; git add -A; git -c user.name=t -c user.email=t@localhost commit -qm tool", tool); (base / "ana/AGENTS.md").write_text("ours")
+t = run("ana", "init.py", "team", "origin", "@lea"); assert "now uses agentflow" in t and sh("git rev-parse HEAD", tool).strip() in w.read_text() and "AGENTS.md is not the one" in t; shutil.copy(tool / "flow/templates/AGENTS.md", base / "ana/AGENTS.md")
 sh("git add -A; git commit -qm start; git push -q -u origin main", base / "ana")
 sh(f"git clone -q {hub} fresh", base); assert "once per copy" in sh("make", base / "fresh", code=2)
 for who in ("bo", "lea", "kim"): person(who)

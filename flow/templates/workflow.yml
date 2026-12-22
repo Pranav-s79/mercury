@@ -15,7 +15,8 @@ jobs:
         with:
           path: project
           persist-credentials: false
-      # The version of agentflow this project uses. Everyone should have the same one; make says so when they differ.
+      # The version of agentflow this project uses. Everyone should have the same one; make says so when they differ,
+      # and make team moves the project to the version of whoever runs it.
       - uses: actions/checkout@v7
         with:
           repository: {tool}

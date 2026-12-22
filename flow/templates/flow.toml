@@ -1,6 +1,6 @@
 # How far the agents may go on this block. Every line is optional.
 # The stages: spec, sign, arch, rtl, tests, verify, synth, pd, docs. The signature (sign) always waits for a person.
-# owner = ["git user name"]
+# owner = ["git user name"]       # only they run this block and decide; a change they ask for goes in without a yes
 ask = ["arch", "verify", "pd"]    # wait for a person after these
 # stop_after = "arch"             # never go past this
 # skip = ["pd"]

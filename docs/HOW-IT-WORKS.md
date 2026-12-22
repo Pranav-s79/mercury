@@ -119,7 +119,7 @@ review shows every port, every requirement, every limit (with a mark on those no
 8. **Write it down:** one line in `flow/log/<block>.jsonl` with worker, tokens, time and result.
 
 **Two kinds of worker, same steps.** Either an AI program installed on your machine, or the AI session you already have open (`WORKER=session`). In the second case `make job` names the
-prompt file, the session gives it to a fresh helper of its own, and `make done` hands the result in. While a job is out, nobody can approve or sign, so a helper cannot do it either.
+prompt file and says what happened since the last job (what failed, who asked for a change), the session gives the file to a fresh helper of its own, and `make done` hands the result in. While a job is out, nobody can approve or sign, so a helper cannot do it either.
 
 ## 6. How work is judged
 
@@ -127,7 +127,7 @@ Every check is a real tool with a script around it. Each has five possible answe
 
 | Check | Tool | Question it answers | Fails when |
 | --- | --- | --- | --- |
-| `ref` | Python | Does the contract make sense? | a port has no width, a rule has no id, the model fails its own test |
+| `ref` | Python | Does the contract make sense? | a port has no width or is called like the module, a rule has no id, the model fails its own test |
 | `lint` | Verilator, Yosys | Is the RTL clean, and does it have the ports you signed? | any warning, or one port of a different width |
 | `sim` | Icarus and cocotb | Does it do what the tests say, at every parameter set? | one test fails |
 | `formal` | SymbiYosys | Is it true for *every* input, not only the tested ones? | a counterexample, or a situation the proof never reaches |
@@ -155,7 +155,9 @@ make no difference to the outside at all. Those are proved identical by formal a
 | lint or synth | the RTL agent |
 | only trace or mutate | the test writer: the design works, the tests are too weak |
 | a test or a proof | the triage agent reads the log first and says whose fault it is, because a wrong test must not bend good RTL |
-| the signature, or the spec itself is the problem | you |
+| the signature, or the contract itself is the problem | you |
+
+An agent that finds the signed contract wrong writes that down with what it proposes, and all work on the block waits. `make review` shows it: yes goes on, no sends it back to the spec agent.
 
 After 3 rounds without a pass it stops and says "stuck", so it cannot burn tokens all night.
 
@@ -245,7 +247,14 @@ One person per block, as many blocks at once as you like. Everybody has their ow
 **How the reservation works.** It is a tiny marker on GitHub, not a file in your project, so it never causes a merge conflict. Each marker builds on the previous one. If two people take a block in the same
 second, GitHub accepts one and refuses the other. If your block was taken over, your next push is refused as a whole. Your files stay on your machine and you are told who has it and why.
 
-**A new spec for a block somebody else has.** `make change` sends the request to that person. Their `make go` takes it in after the current job, under your name. If the block changes hands in between, the new holder gets it.
+**A change for a block somebody else has.** `make change` sends it to that person. Who you are decides what happens:
+
+| You are | What happens |
+| --- | --- |
+| named as `owner` of the block, like a lead | their `make go` takes the change in after the current job. Whoever signs still sees what changed |
+| anybody else | it waits for their yes or no in `make review`, and work goes on meanwhile. After a no, `make` shows you the reason |
+
+If the block changes hands in between, the new holder gets the request.
 
 **Nobody starts from an old version.** Taking a block checks that you have the newest shared work on it, even if it sits on another branch or in a pull request.
 
@@ -258,6 +267,8 @@ It also refuses a decision by someone who is not an owner of the block.
 1. `owner = ["ana", "bo"]` in a block's `flow.toml`: only they can run it or decide. This goes by git name, so it prevents accidents, not cheating.
 2. Protect the main branch on GitHub: nothing gets in without a pull request and a passing `recheck`.
 3. With `LEAD=` set and "Require review from code owners" on, a new signature, a changed owner or a changed stop point also needs the lead's approval on GitHub. This one cannot be talked around.
+
+**A newer version of the tool.** The project remembers which version of agentflow it uses, and `make` says so when yours is another one. To move everybody: get the new version, run `make team` again, share.
 
 **Two blocks at once on one machine:** use two clones. One folder runs one agent at a time, because the border check could not tell two agents apart.
 
