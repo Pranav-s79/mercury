@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lessons  # noqa: E402
 import lock  # noqa: E402
 import team  # noqa: E402
-from common import (ERROR, FAIL, HIDDEN, INCONCLUSIVE, NAMES, PASS, ROOT, RUNS, SKIPPED, TOOL, FlowError, append_jsonl, bench_files,  # noqa: E402
+from common import (ERROR, FAIL, HIDDEN, INCONCLUSIVE, NAMES, PASS, ROOT, RUNS, SKIPPED, TOOL, FlowError, bench_files,  # noqa: E402
                     block_dir, log_run, main_guard, new_run, run_log, sha256, stoppable)
 from membank import Bank  # noqa: E402
 
