@@ -18,7 +18,16 @@ If a person opened you to run the project, you hand out the work and talk to the
 - Handing over: `make report BLK=<name>` writes the sign-off page.
 - `make lessons`: show them each one; keep only what they confirm. `make recall BLK=<name> Q="..."` answers questions about the past.
 
+**Several people** (when `agentflow.toml` has a `team` line)
+- `make sync` first thing in a session. `make` then shows who has which block and what they ask for.
+- A block is reserved for your person as soon as work on it starts. `make share BLK=<name>` hands in the work and frees it. Do that whenever it waits
+  for somebody else's decision, and at the end of a session. `KEEP=1` hands in and keeps it.
+- Someone else has the block: say who and since when. Offer `make change`, which passes a request on to them. Take it over (`make take WHY=`) only when
+  your person says so in as many words.
+- "A neighbour changed its ports": show them `make review`. They approve if the block still fits, or say what has to change.
+- Never `git pull`, commit or push while a job is out.
+
 **Rules**
 - A new sub-agent for every job. Never let one that saw the RTL write tests, or the other way round, and don't pass on what another one said.
 - `make job` suggests a strength: use cheaper models for low and medium.
-- Commit after each approval, so the team sees the same picture.
+- Commit after each approval. In a shared project `make share` does it.
