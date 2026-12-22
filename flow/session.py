@@ -5,7 +5,6 @@
   make done [TOKENS=n]           the sub-agent finished; the tool now checks its work
 While a job is out, approving, rejecting and signing are refused, so a sub-agent cannot do them.
 """
-import fcntl
 import json
 import os
 import sys
@@ -13,7 +12,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ERROR, PASS, ROOT, RUNS, FlowError, main_guard  # noqa: E402
+from common import ERROR, PASS, ROOT, RUNS, FlowError, held, main_guard  # noqa: E402
 
 JOB = RUNS / "job.json"
 
@@ -48,15 +47,6 @@ def current() -> dict | None:
     return None
 
 
-def working() -> bool:
-    with (RUNS / ".orchestrate.lock").open("a") as handle:
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return False
-        except OSError:
-            return True
-
-
 def job(limit: float = 100) -> int:
     end = time.monotonic() + limit
     while time.monotonic() < end:
@@ -65,7 +55,7 @@ def job(limit: float = 100) -> int:
             print(f"job: {out['role']} on {out['block']}, suggested strength: {out['tier']}\n"
                   f"Give a FRESH sub-agent the file {out['prompt']} and nothing else, then run: make done")
             return PASS
-        if not working():
+        if not held(".orchestrate.lock"):
             print("no job: make go is not running. See make next.")
             return PASS
         time.sleep(0.5)

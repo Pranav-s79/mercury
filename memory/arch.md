@@ -1,3 +1,3 @@
 # arch memory
 
-Lessons that carry across blocks. 200 lines max; append or adjust bullets only.
+Lessons that carry across blocks. A person kept each one (make lessons).

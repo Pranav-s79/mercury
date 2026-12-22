@@ -4,7 +4,9 @@
 # (0 pass, 1 fail, 2 error, 3 inconclusive, 4 skipped); make itself reports any nonzero as failure.
 
 TOOL  := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
-BLK   ?= $(firstword $(notdir $(patsubst %/,%,$(wildcard designs/*/))))
+# With one block you can leave BLK out; with more, guessing could approve the wrong one.
+BLKS  := $(notdir $(patsubst %/,%,$(wildcard designs/*/)))
+BLK   ?= $(if $(word 2,$(BLKS)),,$(BLKS))
 TESTS ?= all
 PD    ?= 1
 SEED  ?= 1
@@ -14,7 +16,8 @@ export PATH := $(VENV)/bin:$(PATH)
 D     := $(PY) $(TOOL)/flow/digest.py
 ROLES := $(basename $(notdir $(wildcard $(TOOL)/flow/roles/*.md)))
 
-.PHONY: next go approve reject retry sign new job done recall ref lint sim formal synth mutate gate0 gate1 gate2 gate3 pd grade agents-check versions selftest
+.DEFAULT_GOAL := next
+.PHONY: next go stop change review report lessons approve reject retry sign new job done recall ref lint sim formal trace synth mutate gate0 gate1 gate2 gate3 pd grade agents-check versions selftest
 
 # Not a digest: recall already prints at most 3000 characters.
 recall:
@@ -29,6 +32,8 @@ formal:
 	@$(D) formal-$(BLK) -- $(PY) $(TOOL)/flow/sim.py formal $(BLK)
 synth:
 	@$(D) synth-$(BLK) -- $(PY) $(TOOL)/flow/sim.py synth $(BLK)
+trace:
+	@$(D) trace-$(BLK) -- $(PY) $(TOOL)/flow/sim.py trace $(BLK)
 mutate:
 	@$(D) mutate-$(BLK) -- $(PY) $(TOOL)/flow/mutate.py $(BLK)
 gate0 gate1 gate2 gate3:
@@ -41,15 +46,24 @@ O := $(PY) $(TOOL)/flow/orchestrate.py
 next:
 	@$(O) next $(if $(filter command,$(origin BLK)),$(BLK))
 go:
-	@$(O) go $(BLK) $(if $(UPTO),--upto $(UPTO)) $(if $(ONCE),--once)
+	@$(O) go "$(BLK)" $(if $(UPTO),--upto $(UPTO)) $(if $(ONCE),--once)
+stop:
+	@$(O) stop $(if $(NOW),--now)
+# A new spec, or one changed requirement in words. Works in the middle of a run.
+change:
+	@$(O) change "$(BLK)" --spec="$$SPEC" --why="$$WHY"
+review report:
+	@$(PY) $(TOOL)/flow/report.py $@ "$(BLK)"
+lessons:
+	@$(PY) $(TOOL)/flow/lessons.py --keep="$$KEEP" --drop="$$DROP"
 approve:
-	@$(O) approve $(BLK) $(STAGE)
+	@$(O) approve "$(BLK)" $(if $(STAGE),--stage $(STAGE)) --why="$$WHY"
 reject:
-	@$(O) reject $(BLK) $(STAGE) -- "$$WHY"
+	@$(O) reject "$(BLK)" $(if $(STAGE),--stage $(STAGE)) --why="$$WHY"
 retry:
-	@$(O) retry $(BLK)
+	@$(O) retry "$(BLK)"
 sign:
-	@$(O) approve $(BLK) sign
+	@$(O) approve "$(BLK)" --stage sign
 # A new block from a spec: make new BLK=fifo SPEC=path/to/spec.md
 new:
 	@$(PY) $(TOOL)/flow/init.py new $(BLK) "$(SPEC)"
@@ -72,4 +86,4 @@ versions:
 	@$(D) versions -- bash $(TOOL)/env/versions.sh
 
 selftest:
-	@$(D) selftest -- sh -c '$(PY) $(TOOL)/flow/common.py && $(PY) $(TOOL)/flow/test_membank.py && $(PY) $(TOOL)/flow/test_runners.py && $(PY) $(TOOL)/flow/test_orchestrate.py && $(PY) $(TOOL)/ideas/routing/test_routing.py && $(PY) $(TOOL)/flow/test_project.py && DIGEST_SELFTEST=1 $(PY) $(TOOL)/flow/digest.py'
+	@$(D) selftest -- $(PY) $(TOOL)/flow/selftest.py

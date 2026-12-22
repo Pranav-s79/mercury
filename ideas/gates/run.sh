@@ -14,7 +14,7 @@ P
 printf '[design]\ntop = "load_store_unit"\n[sim]\nparams = [ {} ]\n[gate]\nmutation_kill_min = 0.95\n[synth]\nmax_cells = 1500\n' > designs/lsu/constraints.toml
 echo '{"ports": [{"name": "see rtl", "dir": "in", "width": 1}]}' > designs/lsu/contract.json; echo "# lsu" > designs/lsu/spec.md
 PY=/opt/agentflow-venv/bin/python3
-$PY flow/orchestrate.py approve lsu spec; $PY flow/lock.py sign lsu
+$PY flow/orchestrate.py approve lsu --stage spec; $PY flow/lock.py sign lsu
 for t in lint sim synth; do make -s $t BLK=lsu 2>/dev/null | grep -E '^==|%(Warn|Err)' & done; wait
 for j in 1 4; do s=$(date +%s.%N); $PY flow/mutate.py lsu --jobs $j | tail -1; echo "  $j workers: $(echo "$(date +%s.%N) - $s" | bc | cut -c1-5) s, load $(cut -d' ' -f1 /proc/loadavg)"; done
 make -s gate1 BLK=lsu 2>/dev/null | tail -2

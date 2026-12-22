@@ -8,6 +8,7 @@ import json
 import os
 import re
 import secrets
+import signal
 import subprocess
 import sys
 import tomllib
@@ -29,7 +30,8 @@ class FlowError(Exception):
 def block_dir(blk: str) -> Path:
     path = ROOT / "designs" / blk
     if not blk or "/" in blk or "\\" in blk or not path.is_dir():
-        raise FlowError(f"unknown block {blk!r}: expected a folder designs/<blk>/")
+        known = ", ".join(sorted(p.parent.name for p in (ROOT / "designs").glob("*/constraints.toml"))) or "none yet"
+        raise FlowError((f"unknown block {blk!r}" if blk else "say which block: BLK=<name>") + f"; blocks here: {known}")
     return path
 
 
@@ -117,9 +119,34 @@ def person() -> str:
     return subprocess.run(["git", "config", "user.name"], cwd=ROOT, capture_output=True, text=True).stdout.strip() or "unknown"
 
 
+def held(name: str) -> bool:
+    """A running process holds runs/<name>. The lock dies with its process, so a crash cannot leave it stuck."""
+    try:
+        import fcntl
+        with (RUNS / name).open("a") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return False
+    except ImportError:  # Windows: work runs in WSL, looking works anywhere
+        return (RUNS / "job.json").is_file()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+
+
 def agent_env() -> bool:
-    """Inside an agent run, or while a job is out with a sub-agent of the open session (session.py)."""
-    return bool(os.environ.get("AGENTFLOW_ROLE")) or (RUNS / "job.json").is_file()
+    """Inside an agent run, or while one is active in this folder. The bounds check would undo a decision written
+    meanwhile, and an open session's sub-agents look just like the person."""
+    return bool(os.environ.get("AGENTFLOW_ROLE")) or held(".dispatch.lock")
+
+
+BUSY = "only a person decides this, and not while an agent is working. Wait for it, or: make stop"
+
+
+def stoppable() -> None:
+    """Closing the terminal or a kill ends a run the same tidy way as Ctrl-C."""
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.default_int_handler)
 
 
 if __name__ == "__main__":

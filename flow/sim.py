@@ -1,13 +1,15 @@
 """Tool runners: lint (Verilator), sim (cocotb on Icarus), formal (SymbiYosys), synth (Yosys).
 
-Usage: sim.py <ref|lint|sim|formal|synth> <blk> [--tests public|agent|all] [--rtl DIR]
+Usage: sim.py <ref|lint|sim|formal|trace|synth> <blk> [--tests public|agent|all] [--rtl DIR]
 Exit codes: 0 pass, 1 fail, 2 error, 3 inconclusive, 4 skipped.
 """
 
 from __future__ import annotations
 
 import argparse
+import ast
 import json
+import operator
 import os
 import re
 import shutil
@@ -51,16 +53,116 @@ def need_rtl(blk: str, rtl: Path | None) -> list[Path] | None:
     return files
 
 
+# ---------------------------------------------------------------- contract
+def contract(blk: str) -> dict:
+    return json.loads((block_dir(blk) / "contract.json").read_text(encoding="utf-8"))
+
+
+def contract_params(blk: str) -> dict:
+    """Default values of the contract's parameters."""
+    given = contract(blk).get("parameters") or {}
+    pairs = given.items() if isinstance(given, dict) else ((p.get("name"), p) for p in given if isinstance(p, dict))
+    return {k: v.get("default") if isinstance(v, dict) else v for k, v in pairs}
+
+
+def width(text: object, params: dict) -> int:
+    """A port width: a number, or arithmetic on the parameters, $clog2 included."""
+    def value(node: ast.AST) -> int:
+        match node:
+            case ast.Expression(body=x): return value(x)
+            case ast.Constant(value=int() as x): return x
+            case ast.Name(id=x) if isinstance(params.get(x), int): return params[x]
+            case ast.BinOp(left=a, op=op, right=b) if type(op) in OPS: return OPS[type(op)](value(a), value(b))
+            case ast.Call(func=ast.Name(id="clog2"), args=[x]): return max(0, value(x) - 1).bit_length()
+        raise ValueError
+    try:
+        return value(ast.parse(str(text).replace("$clog2", "clog2").strip(), mode="eval"))
+    except (ValueError, SyntaxError, ZeroDivisionError):
+        raise FlowError(f"port width {text!r} is not a number or arithmetic on the parameters {sorted(params)}") from None
+
+
+OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.FloorDiv: operator.floordiv, ast.Div: operator.floordiv,
+       ast.Pow: operator.pow}
+
+
+def port_problems(blk: str, files: list[Path], params: dict, out: Path) -> list[str]:
+    """The RTL's ports against the contract's, at one param set. Yosys reads the RTL."""
+    want = {p["name"]: ({"in": "input", "out": "output"}.get(p["dir"], p["dir"]), width(p["width"], contract_params(blk) | params))
+            for p in contract(blk).get("ports") or []}
+    if not want or any(" " in str(f) for f in (*files, out)):
+        return []
+    top, dump, script = top_of(blk), out / f"ports_{tag(params)}.json", out / f"ports_{tag(params)}.ys"
+    script.write_text("\n".join(["read_verilog -sv " + " ".join(map(str, files)), *(f"chparam -set {k} {v} {top}" for k, v in params.items()),
+                                 f"hierarchy -top {top}", "proc", f"write_json {dump}"]) + "\n", encoding="utf-8")
+    if subprocess.run(["yosys", "-q", "-s", str(script)]).returncode != 0:
+        return ["yosys cannot read the RTL (above)"]
+    module = next(m for m in json.loads(dump.read_text())["modules"].values() if "top" in m.get("attributes", {}))
+    have = {n: (p["direction"], len(p["bits"])) for n, p in module["ports"].items()}
+    show = lambda p: f"{p[0]} of {p[1]} bits" if p else "missing"  # noqa: E731
+    return [f"port {n}: contract says {show(want.get(n))}, RTL has {show(have.get(n))}"
+            for n in sorted(want.keys() | have.keys()) if want.get(n) != have.get(n)]
+
+
+def covered(blk: str) -> dict[str, list[str]]:
+    """{rule id: tests and assertions that name it}. A test names rules in its docstring, an assertion on its own line."""
+    out: dict[str, list[str]] = {}
+    base = block_dir(blk)
+    for path in sorted([*(base / "tb").glob("test_*.py"), *(base / "tb" / "public").glob("test_*.py")]):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.AsyncFunctionDef) and any("test" in ast.unparse(d) for d in node.decorator_list):
+                for rule in RULE.findall(ast.get_docstring(node) or ""):
+                    out.setdefault(rule, []).append(node.name)
+    for path in sorted(p for p in (base / "sva").glob("*") if p.suffix in (".sv", ".v", ".sva")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if re.search(r"\bassert\b", line.split("//")[0]):
+                name = re.match(r"\s*(?:if\s*\(.*?\)\s*)?(\w+)\s*:", line)
+                for rule in RULE.findall(line.partition("//")[2]):
+                    out.setdefault(rule, []).append(name[1] if name else f"assertion in {path.name}")
+    return {rule: list(dict.fromkeys(names)) for rule, names in out.items()}
+
+
+RULE = re.compile(r"\bR\d+\b")
+
+
+def trace(blk: str, rtl: Path | None = None) -> int:
+    """Every requirement in the contract is named by a test or an assertion, and no test names one that is gone."""
+    rules = [r["id"] for r in contract(blk).get("rules") or [] if isinstance(r, dict) and "id" in r]
+    if not rules:
+        print("skipped: the contract has no rules with ids")
+        return SKIPPED
+    have = covered(blk)
+    missing, stale = [r for r in rules if r not in have], sorted(set(have) - set(rules))
+    if missing:
+        print(f"trace: no test or assertion names {', '.join(missing)}. A test names its rules in its docstring, an assertion in a comment on its line")
+    for rule in stale:
+        print(f"trace: {', '.join(have[rule])} names {rule}, which is not in the contract")
+    print(f"trace: {len(rules) - len(missing)} of {len(rules)} rules have a test")
+    return FAIL if missing or stale else PASS
+
+
 # ---------------------------------------------------------------- ref
 def ref(blk: str, rtl: Path | None = None) -> int:
     """The contract lists the ports, and the reference model passes its own self-check without a simulator."""
     try:
-        ports = json.loads((block_dir(blk) / "contract.json").read_text(encoding="utf-8")).get("ports")
+        ports = contract(blk).get("ports")
     except (OSError, ValueError, AttributeError) as exc:
         print(f"ref: contract.json is missing or not a JSON object: {exc}")
         return FAIL
     if not isinstance(ports, list) or not ports or not all(isinstance(p, dict) and {"name", "dir", "width"} <= p.keys() for p in ports):
         print("ref: contract.json needs ports: a list of {name, dir, width}")
+        return FAIL
+    if not all(p["dir"] in ("in", "out", "inout") for p in ports):
+        print("ref: every port's dir is in, out or inout")
+        return FAIL
+    try:
+        for params in param_sets(blk):
+            [width(p["width"], contract_params(blk) | params) for p in ports]
+    except FlowError as exc:
+        print(f"ref: {exc}")
+        return FAIL
+    ids = [r.get("id") if isinstance(r, dict) and r.get("text") else None for r in contract(blk).get("rules") or [None]]
+    if not all(isinstance(i, str) and re.fullmatch(r"R\d+", i) for i in ids) or len(set(ids)) < len(ids):
+        print('ref: contract.json needs rules: a list of {"id": "R1", "text": ...}, one testable requirement each, every id once')
         return FAIL
     model = block_dir(blk) / "ref" / "model.py"
     if not model.is_file():
@@ -88,6 +190,10 @@ def lint(blk: str, rtl: Path | None = None) -> int:
         code = subprocess.run(argv).returncode
         print(f"lint [{tag(params)}]: {'clean' if code == 0 else f'exit {code}'}", flush=True)
         codes.append(PASS if code == 0 else FAIL)
+        if code == 0:
+            wrong = port_problems(blk, files, params, run_dir("lint"))
+            print("\n".join(f"ERROR: {w}" for w in wrong) or f"ports [{tag(params)}]: as in the contract", flush=True)
+            codes.append(FAIL if wrong else PASS)
     return combine(codes)
 
 
@@ -271,7 +377,7 @@ def synth(blk: str, rtl: Path | None = None) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("tool", choices=["ref", "lint", "sim", "formal", "synth"])
+    parser.add_argument("tool", choices=["ref", "lint", "sim", "formal", "trace", "synth"])
     parser.add_argument("blk")
     parser.add_argument("--tests", choices=["public", "agent", "all"], default="all")
     parser.add_argument("--rtl", type=Path, help="RTL folder to use instead of designs/<blk>/rtl")
@@ -281,7 +387,7 @@ def main() -> int:
         return sim(args.blk, args.tests, rtl)
     if args.tool == "formal":
         return formal(args.blk)
-    return {"ref": ref, "lint": lint, "synth": synth}[args.tool](args.blk, rtl)
+    return {"ref": ref, "lint": lint, "trace": trace, "synth": synth}[args.tool](args.blk, rtl)
 
 
 if __name__ == "__main__":

@@ -72,6 +72,20 @@ def pd_checks(blk: str) -> int:
     return combine(codes)
 
 
+def record(blk: str, gate: str, code: int, checks: dict) -> None:
+    """The block's numbers in docs/blocks/<blk>/metrics.json, copied from the tools' own reports, not typed by an agent."""
+    path = ROOT / "docs" / "blocks" / blk / "metrics.json"
+    folder, data = Path(os.environ.get("AGENTFLOW_RUN_DIR", "")), json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    entry = {"run": os.environ.get("AGENTFLOW_RUN_ID"), "result": NAMES[code], "checks": {n: NAMES[c] for n, c in checks.items()}}
+    if (folder / "mutation.json").is_file():
+        found = json.loads((folder / "mutation.json").read_text())
+        entry["mutation"] = {k: found[k] for k in ("kill_rate", "threshold", "killed", "survived", "equivalent", "invalid")}
+    if (folder / "synth.json").is_file():
+        entry["cells"] = {k: {"cells": v["cells"], "max_cells": v["max_cells"]} for k, v in json.loads((folder / "synth.json").read_text()).items()}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data | {gate: entry}, indent=1) + "\n", encoding="utf-8")
+
+
 def save_best(blk: str) -> None:
     base, best = block_dir(blk), RUNS / "best" / blk
     shutil.rmtree(best, ignore_errors=True)
@@ -87,7 +101,7 @@ def save_best(blk: str) -> None:
 CHECKS = {
     "G0": [("lock", lock.check), ("contract", contract_ok)],
     "G1": [("lock", lock.check), ("lint", sim.lint), ("sim", sim.sim), ("formal", sim.formal),
-           ("mutation", mutation)],
+           ("trace", sim.trace), ("mutation", mutation)],
     "G2": [("lock", lock.check), ("synth", sim.synth)],
     "G3": [("lock", lock.check), ("pd", pd_checks)],
 }
@@ -114,6 +128,8 @@ def main() -> int:
     append_jsonl(RUNS / "gates.jsonl", {"run_id": os.environ.get("AGENTFLOW_RUN_ID"), "block": blk, "gate": gate,
                                         "exit_code": code, "checks": dict(results),
                                         "rtl": tree_hash(rtl_files(rtl_dir(blk)))})
+    if os.environ.get("AGENTFLOW_RECORD"):  # only the orchestrator's own runs: an agent may not write this file
+        record(blk, gate, code, dict(results))
     if code == PASS and gate in ("G1", "G3"):
         save_best(blk)
     return code

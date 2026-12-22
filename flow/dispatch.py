@@ -4,14 +4,15 @@ Usage: dispatch.py <role> --blk <blk> [--tier T] [--backend B] [--escalate]
                    [--memory scheme|full|none] [--timeout S] [--dry-run]
        dispatch.py --selftest     (fake backends in a temp copy; runs no agent)
 Exit: the role's code. 0 pass, 1 fail (bounds_violation, ledger_not_updated,
-ledger_malformed, memory_over_cap, check_failed),
-2 error (no backend, CLI error, another run in progress), 3 timeout or turn cap reached.
+ledger_malformed, check_failed),
+2 error (no backend, CLI error, another run in progress), 3 timeout, turn cap reached, or stopped by a person.
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import shutil
@@ -24,14 +25,17 @@ import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lessons  # noqa: E402
+import lock  # noqa: E402
 from common import (ERROR, FAIL, HIDDEN, INCONCLUSIVE, NAMES, PASS, ROOT, RUNS, SKIPPED, TOOL, FlowError, append_jsonl, bench_files,  # noqa: E402
-                    block_dir, main_guard, new_run)
+                    block_dir, main_guard, new_run, sha256, stoppable)
 from membank import Bank  # noqa: E402
 
 ROLES = TOOL / "flow" / "roles"
 PERSONAL = Path.home() / ".config" / "agentflow" / "tiers.toml"
-LEDGER_CAP, FULL_CAP, PREFIX_CAP = 6000, 200_000, 12_000  # chars (prefix ~3K tokens)
-MEMORY_LINES = 200
+LEDGER_CAP, DIFF_CAP, FULL_CAP, PREFIX_CAP = 6000, 6000, 200_000, 12_000  # chars (prefix ~3K tokens)
+ACTIVE = RUNS / ".active.json"  # there while a run is on; still there afterwards only if everything died
+OURS = ["flow/state/", "flow/signed/", "flow/lock.json", "memory/lessons.jsonl", "runs/runs.jsonl"]  # written by the tool itself
 
 
 # ---------------------------------------------------------------- role and tiers
@@ -89,7 +93,7 @@ STEP_UP = {"low": "medium", "medium": "high"}
 def filled_up(role: str, blk: str) -> int:
     """How many runs in a row, latest first, this job ran out of turns or time. A finished run resets it."""
     count = 0
-    for run in reversed([r for r in runs_log() if r["role"] == role and r["block"] == blk]):
+    for run in reversed([r for r in runs_log() if r["role"] == role and r["block"] == blk and "stopped" not in r.get("reasons", [])]):
         if run["exit_code"] != INCONCLUSIVE:
             break
         count += 1
@@ -213,6 +217,35 @@ def last_gate(blk: str) -> str:
     return f"\n## Latest gate run: {last['gate']} did not pass\n{', '.join(bad)}. Log: runs/{last['run_id']}/full.log\n"
 
 
+STAGE_OF = {"spec": "spec", "arch": "arch", "rtl": "rtl", "integrator": "rtl", "verif": "tests"}
+
+
+def since_last_time(role: str, blk: str) -> str:
+    """For a job that is done again: what changed since this role last finished it, and whether a run was cut short."""
+    path, text = ROOT / "flow" / "state" / f"{blk}.json", ""
+    try:
+        done = json.loads(path.read_text(encoding="utf-8")).get(STAGE_OF.get(role, ""), {}).get("rev", 0)
+    except (OSError, ValueError):
+        done = 0
+    now = lock.rev(blk)
+    if role == "spec" and now:
+        diff, title = lock.changes(blk, now, ("spec.md", "constraints.toml")), f"since revision {now} was signed"
+        rule = ("Update the contract and the reference model for this and nothing else. Keep the ids of rules that stay, never reuse "
+                "the id of a rule that goes, and log a new SPEC-n for anything unclear.")
+    elif done and done < now:
+        diff, title = lock.changes(blk, done, ("contract.json",), now), f"since you last did this job (revision {done} to {now})"
+        rule = "Your earlier work is in place. Change what this calls for and nothing else; if nothing is needed, say so in the ledger."
+    else:
+        diff = ""
+    if diff:
+        cut = "" if len(diff) <= DIFF_CAP else f"\n(cut; the signed copies are in flow/signed/{blk}/)"
+        text += f"\n## What changed {title}\n{rule}\n```diff\n{diff[:DIFF_CAP]}{cut}\n```\n"
+    last = next((r for r in reversed(runs_log()) if r["role"] == role and r["block"] == blk), None)
+    if last and "stopped" in last.get("reasons", []):
+        text += "\n## Your last run was stopped partway\nWhat it wrote is still in your files. Check it before you build on it.\n"
+    return text
+
+
 def context(role: str, meta: dict, body: str, blk: str, memory: str) -> str:
     cons = (block_dir(blk) / "constraints.toml").read_text(encoding="utf-8")
     # T0: pinned, identical bytes on every run of this role and block, so it caches.
@@ -231,6 +264,7 @@ def context(role: str, meta: dict, body: str, blk: str, memory: str) -> str:
                      + f"\nEverything else on record (neighbours: {', '.join(neighbours) or 'none'}; closed issues, ADRs, "
                        "other roles' lessons) is one call away. Ask before you assume something about another block:\n"
                        f"make recall BLK={blk} Q=\"words or ids, e.g. lsu/DEC-6\"\n")
+    parts.append(since_last_time(role, blk))
     parts.append(last_gate(blk))
     mem = ROOT / "memory" / f"{role}.md"
     parts.append(f"\n## Role memory (memory/{role}.md)\n" + (mem.read_text(encoding="utf-8") if mem.is_file() else "(empty)\n"))
@@ -299,19 +333,28 @@ def usage(form: str | None, stdout: str) -> dict:
 
 
 # ---------------------------------------------------------------- run
-def run_cli(argv: list[str], stdin: str | None, env: dict, timeout: int) -> tuple[str, str, int | None, bool]:
-    """(stdout, stderr, exit code, timed out). A timeout kills the whole process group, so no tool the
-    agent started can keep writing after the bounds check."""
+def run_cli(argv: list[str], stdin: str | None, env: dict, timeout: int) -> tuple[str, str, int | None, str]:
+    """(stdout, stderr, exit code, how it was cut short: "", "timeout" or "stopped"). Cutting it short kills the whole
+    process group, so no tool the agent started can keep writing after the bounds check."""
     proc = subprocess.Popen(argv, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace",
                             cwd=ROOT, env=env, start_new_session=True)
-    try:
-        out, err = proc.communicate(stdin, timeout=timeout)
-        return out, err, proc.returncode, False
-    except subprocess.TimeoutExpired:
-        os.killpg(proc.pid, signal.SIGKILL)
-        out, err = proc.communicate()
-        return out or "", (err or "") + "\ntimeout", None, True
+    (RUNS / env["AGENTFLOW_RUN_ID"] / "pid").write_text(str(proc.pid))
+    parent, end, cut = os.getppid(), time.monotonic() + timeout, ""
+    while True:
+        try:
+            out, err = proc.communicate(stdin, timeout=0.5)
+            return out, err, proc.returncode, ""
+        except subprocess.TimeoutExpired:
+            stdin = None  # already on its way
+            # the command that started us can be killed outright; the agent must not go on alone
+            cut = "timeout" if time.monotonic() > end else "stopped" if os.getppid() != parent else ""
+        except KeyboardInterrupt:
+            cut = "stopped"
+        if cut:
+            os.killpg(proc.pid, signal.SIGKILL)
+            out, err = proc.communicate()
+            return out or "", (err or "") + f"\n{cut}", None, cut
 
 
 def hide(patterns: list[str]) -> None:
@@ -347,6 +390,40 @@ def one_at_a_time():
     return handle  # held until closed
 
 
+def active() -> dict:
+    """The run that is on, or was on when everything died."""
+    try:
+        return json.loads(ACTIVE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def recover() -> None:
+    """After a crash or power cut: bring hidden files back and log the run as stopped. Files outside its area are
+    named, not reverted: by now the change may be the person's own."""
+    run = active()
+    if not run:
+        return
+    try:  # the agent may have outlived us. Its environment proves the number was not given to another program since
+        pid = int((RUNS / run["run_id"] / "pid").read_text())
+        if f"AGENTFLOW_RUN_ID={run['run_id']}".encode() in Path(f"/proc/{pid}/environ").read_bytes().split(b"\0"):
+            os.killpg(pid, signal.SIGKILL)
+    except (OSError, ValueError):
+        pass
+    unhide(RUNS / run["run_id"] / "reverted")
+    now = {p: sha256(ROOT / p) for p in bench_files()}
+    changed = sorted(p for p in now.keys() | run["files"].keys() if now.get(p) != run["files"].get(p))
+    outside = [p for p in changed if not allowed(p, [*run["writes"], *OURS])]
+    lessons.collect(run["role"], run["memory"], run["block"], run["run_id"])
+    append_jsonl(RUNS / "runs.jsonl", {k: run[k] for k in ("run_id", "role", "block", "tier", "backend", "family", "prompt_chars")}
+                 | {"time": run["time"], "exit_code": INCONCLUSIVE, "reasons": ["stopped"], "bounds_violations": outside,
+                    "changed": [p for p in changed if p not in outside]})
+    ACTIVE.unlink()
+    print(f"the {run['role']} job on {run['block']} was cut off; what it wrote is kept, and make go carries on from there")
+    if outside:
+        print(f"changed since that job began, outside its area; check with git diff that you know why: {', '.join(outside)}")
+
+
 def dispatch(args: argparse.Namespace) -> int:
     blk = args.blk
     block_dir(blk)
@@ -369,34 +446,47 @@ def dispatch(args: argparse.Namespace) -> int:
         return PASS
     lock = one_at_a_time()  # noqa: F841  keep the handle alive
     run_id, folder = new_run(f"{args.role}-{blk}")
+    recover()  # an earlier run may have died; its files must be back before this one looks
+    unhide(folder / "reverted")
+    prompt = context(args.role, meta, body, blk, args.memory)  # again, now that everything is in place
+    argv, stdin = build_argv(backend, meta["max_turns"], prompt)
     (folder / "prompt.md").write_text(prompt, encoding="utf-8")
-    unhide(folder / "reverted")  # left over if an earlier run was killed
     before, start = snapshot(), time.monotonic()
+    mem = ROOT / "memory" / f"{args.role}.md"
+    lessons_before = mem.read_text(encoding="utf-8") if mem.is_file() else None
+    stamp = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    ACTIVE.write_text(json.dumps({"run_id": run_id, "role": args.role, "block": blk, "tier": tier, "backend": name, "family": backend["family"],
+                                  "prompt_chars": len(prompt), "time": stamp, "writes": meta["writes"], "memory": lessons_before,
+                                  "files": {p: hashlib.sha256(data).hexdigest() for p, data in before.items()}}), encoding="utf-8")
+    stoppable()
     env = os.environ | cli_env(backend, meta) | {"AGENTFLOW_ROLE": args.role, "AGENTFLOW_BLK": blk,
                                                  "AGENTFLOW_RUN_ID": run_id, "AGENTFLOW_TIER": tier}
     try:
         hide(meta["hides"])
-        stdout, stderr, cli_code, timed_out = run_cli(argv, stdin, env, args.timeout)
+        stdout, stderr, cli_code, cut = run_cli(argv, stdin, env, args.timeout)
     finally:
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sig, signal.SIG_IGN)  # tidying up takes a moment and must finish
+        (RUNS / "job.json").unlink(missing_ok=True)
         unhide(folder / "reverted")
     wall = round(time.monotonic() - start, 1)
     (folder / "transcript.txt").write_text(stdout, encoding="utf-8")
     (folder / "stderr.txt").write_text(stderr, encoding="utf-8")
     violations, changed = enforce_bounds(before, meta["writes"], folder / "reverted")
+    offered = lessons.collect(args.role, lessons_before, blk, run_id)  # after the bounds check, which would undo it
     reasons = []
     if violations:
         reasons.append("bounds_violation")
+    if cut == "stopped":
+        reasons.append("stopped")
     ledger = f"docs/blocks/{blk}/"
-    if any(w.startswith(ledger) for w in meta["writes"]) and not any(p.startswith(ledger) for p in changed):
+    if not cut and any(w.startswith(ledger) for w in meta["writes"]) and not any(p.startswith(ledger) for p in changed):
         reasons.append("ledger_not_updated")
     malformed = Bank().problems_in(blk)
     if malformed:
         reasons.append("ledger_malformed")
         print("\n".join(malformed))
-    mem = ROOT / "memory" / f"{args.role}.md"
-    if mem.is_file() and len(mem.read_text(encoding="utf-8").splitlines()) > MEMORY_LINES:
-        reasons.append("memory_over_cap")
-    if meta.get("check") and not timed_out:  # the script judges, not the agent's word
+    if meta.get("check") and not cut:  # the script judges, not the agent's word
         res = subprocess.run([sys.executable, str(TOOL / "flow" / "digest.py"), f"{meta['check']}-{blk}", "--",
                               sys.executable, str(TOOL / "flow" / "sim.py"), meta["check"], blk], cwd=ROOT)
         if res.returncode != PASS:
@@ -407,19 +497,22 @@ def dispatch(args: argparse.Namespace) -> int:
         reasons.append("max_turns")
     if "bounds_violation" in reasons:
         code = FAIL
-    elif timed_out or capped_turns:
+    elif cut or capped_turns:
         code = INCONCLUSIVE
     elif cli_code != 0 or is_error:
         code = ERROR
     else:
         code = FAIL if reasons else PASS
     append_jsonl(RUNS / "runs.jsonl", {
-        "run_id": run_id, "time": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+        "run_id": run_id, "time": stamp,
         "role": args.role, "block": blk, "tier": tier, "backend": name, "family": backend["family"],
         "model": backend.get("model") or None, "memory": args.memory, "prompt_chars": len(prompt), "exit_code": code, "cli_exit": cli_code,
         "wall_s": wall, **used, "reasons": reasons, "bounds_violations": violations,
         "changed": changed, "transcript": (folder / "transcript.txt").relative_to(ROOT).as_posix(),
     })
+    ACTIVE.unlink(missing_ok=True)
+    if offered:
+        print(f"{offered} new lessons wait for a person: make lessons")
     print(f"run {run_id}: exit {code}" + (f" ({', '.join(reasons)})" if reasons else "")
           + (f"; reverted {violations}" if violations else ""))
     return code

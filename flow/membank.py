@@ -23,7 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import FAIL, PASS, ROOT, main_guard  # noqa: E402
 
-KINDS = "DEC|SPEC|RTL|VERIF|PD"
+KINDS = "DEC|SPEC|RTL|VERIF|PD|CHG"
 ENTRY = re.compile(rf"^- \**((?:{KINDS})-\d+)\b\**", re.M)
 REF = re.compile(rf"\b(?:([a-z][\w-]*)/)?((?:{KINDS})-\d+)\b|\badr/(\d{{4}})\b")
 HEAD = re.compile(rf"^\**(?:{KINDS})-\d+\**\s*")

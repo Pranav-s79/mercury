@@ -6,12 +6,12 @@ Usage: python3 <tool>/flow/init.py project [dir]    make a folder an agentflow p
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from orchestrate import read_spec  # noqa: E402
 from common import ERROR, PASS, ROOT, TOOL, FlowError, main_guard  # noqa: E402
 
 HERE = TOOL / "flow" / "templates"
@@ -61,15 +61,14 @@ def project(root: Path) -> int:
 def new(blk: str, spec: str) -> int:
     if not re.fullmatch(r"[a-z][a-z0-9]*([-_][a-z0-9]+)*", blk):
         raise FlowError(f"block name {blk!r}: use lower case letters, digits, - and _, starting with a letter")
-    if not spec or not Path(spec).is_file():
-        raise FlowError(f"no spec file {spec!r}; run make new BLK={blk} SPEC=path/to/spec.md")
+    text = read_spec(spec)
     base = ROOT / "designs" / blk
     if base.exists():
         raise FlowError(f"designs/{blk} already exists")
     for folder in ("rtl", "tb/public", "sva", "ref", "pd"):
         (base / folder).mkdir(parents=True)
         (base / folder / ".gitkeep").touch()
-    shutil.copyfile(spec, base / "spec.md")
+    (base / "spec.md").write_text(text, encoding="utf-8", newline="\n")
     top = blk.replace("-", "_")
     put(base / "constraints.toml", (HERE / "constraints.toml").read_text(encoding="utf-8").replace("{top}", top))
     put(base / "contract.json", json.dumps({"block": blk, "top": top, "status": "stub: the spec role fills this in"}, indent=1) + "\n")

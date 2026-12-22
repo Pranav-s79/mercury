@@ -31,7 +31,7 @@ def role(r, blk):
         x = W[r]; x = (x.pop(0) if x else None) if isinstance(x, list) else x
         if callable(x): x = x(b)
         if x is not None: return x
-    if r == "spec": (b / "contract.json").write_text('{"ports": []}')
+    if r == "spec": (b / "contract.json").write_text(json.dumps({"ports": [], "rules": (b / "spec.md").read_text()}))
     if r == "arch": (T / f"docs/adr/0001-{blk}-shape.md").write_text(f"adr {n}")
     if r in ("rtl", "integrator"): (b / "rtl/t.sv").write_text(f"v{n}")
     if r == "verif": (b / "tb/test_t.py").write_text(f"v{n}")
@@ -85,6 +85,8 @@ def _(): to("rtl", flow='skip = ["pd", "docs"]\nask = ["arch"]'); assert go() ==
 @test("typo in flow.toml is an error, not a missing stop point")
 def _():
     for bad in ('ask = ["arhc"]', 'asks = []', 'skip = ["sign"]', 'stop_after = "x"', 'verif = "x"', 'max_rounds = 0', 'ask = ['): block(flow=bad); refused(o.go, "uart", None, False)
+@test("a requirement without a test goes to verif")
+def _(): to("rtl"); G["G1"] = [(1, {"trace": 1, "sim": 0})]; assert go() == (0, "rtl verif G1 verif G1")
 @test("weak tests go to verif, not rtl")
 def _(): to("rtl"); G["G1"] = [(1, {"mutation": 1, "sim": 0})]; assert go() == (0, "rtl verif G1 verif G1")
 @test("lint failure goes straight to rtl, no triage")
@@ -111,24 +113,52 @@ def _():
 def _(): to("rtl"); W["rtl"] = 2; assert go() == (2, "rtl") and "rtl" not in o.load("uart"); W.clear(); G["G1"] = (2, {}); assert go() == (2, "rtl verif G1") and st("verify") == "ready"
 @test("a gate that dies without a verdict is an error, even if an old verdict exists")
 def _():
-    append_jsonl(T / "runs/gates.jsonl", {"block": "uart", "gate": "G1", "checks": {"lint": 1}}); real = o.subprocess.run
-    o.subprocess.run = lambda *a, **k: subprocess.CompletedProcess(a, 1)
+    append_jsonl(T / "runs/gates.jsonl", {"block": "uart", "gate": "G1", "checks": {"lint": 1}}); real = o.child
+    o.child = lambda *a, **k: 1
     try: assert real_gate("G1", "uart") == (2, {})
-    finally: o.subprocess.run = real
+    finally: o.child = real
 @test("a role that claims success but leaves nothing has failed")
 def _(): block(flow="max_rounds = 1"); W["spec"] = 0; assert go() == (1, "spec"); block(); go(); sign(); W["arch"] = [0]; assert go() == (0, "arch arch")
 @test("skipped checks wait for a person, in G1 and in pd, and do not loop")
 def _():
-    to("rtl", flow="ask = [\"arch\"]"); G["G1"] = (3, {}); go(); assert st("verify") == "wait"; o.approve("uart", "verify"); G["G3"] = (3, {}); assert go() == (0, "G2 pd G3") and go() == (0, "")
+    to("rtl", flow="ask = [\"arch\"]"); G["G1"] = (3, {}); go(); assert st("verify") == "wait"; refused(o.approve, "uart", "verify", has="say why"); o.approve("uart", "verify", "no formal here"); G["G3"] = (3, {}); assert go() == (0, "G2 pd G3") and go() == (0, "")
 @test("gate that checked nothing at all is never progress")
 def _(): to("rtl"); G["G1"] = (4, {}); assert go()[0] == 2
 @test("spec edited after rtl: everything after it is due, and it must be signed again")
 def _(): to("rtl"); go(); (D / "uart/spec.md").write_text("spec 2"); assert st("spec") == "ready" and st("rtl") == "blocked" and st("verify") == "blocked"
 @test("spec edit was cosmetic: the person keeps the contract, architecture and rtl")
 def _():
-    to("rtl"); go(); (D / "uart/spec.md").write_text("spec 2"); o.approve("uart", "spec"); sign()
-    for s in ("arch", "rtl", "tests"): o.approve("uart", s)
-    assert go() == (0, "G1")
+    to("rtl"); go(); (D / "uart/spec.md").write_text("spec 2"); o.approve("uart", "spec"); sign(); assert go() == (0, "G1") and lock.rev("uart") == 2
+@test("a changed limit: architecture looks again, rtl and tests stay")
+def _():
+    to("rtl"); go(); f = D / "uart/constraints.toml"; f.write_text(f.read_text() + "[synth]\nmax_cells = 9\n"); c = D / "uart/contract.json"
+    W["spec"] = lambda b: c.write_text(json.dumps(json.loads(c.read_text()) | {"ppa": 9})) * 0; W["arch"] = 0; assert go() == (0, "spec"); sign(); assert go() == (0, "arch")
+    o.approve("uart", "arch"); assert go() == (0, "G1")
+@test("changed behaviour: everything is redone, and a person may still keep a part")
+def _():
+    to("rtl"); go(); o.change("uart", "", "must also blink"); assert "blink" in (D / "uart/spec.md").read_text() and go() == (0, "spec"); sign(); assert go() == (0, "arch")
+    o.approve("uart", "arch"); assert st("rtl") == "ready"; o.approve("uart", "rtl"); assert go() == (0, "verif G1")
+    assert "CHG-1 [fixed]" in (T / "docs/blocks/uart/changes.md").read_text() and "blink" in lock.changes("uart", 1, ("contract.json",), 2)
+@test("change requests: words pile up, a new file warns about lost ones, nonsense is refused")
+def _():
+    to("rtl"); o.change("uart", "", "one"); o.change("uart", "", "two"); t = (D / "uart/spec.md").read_text(); assert t.count("## Changes") == 1 and "CHG-2" in t
+    n = T / "new.md"; n.write_text("brand new, keeps CHG-1\n"); o.change("uart", str(n), ""); assert (D / "uart/spec.md").read_text() == n.read_text()
+    refused(o.change, "uart", str(n), "", has="same as"); refused(o.change, "uart", "", " ", has="give the new spec"); refused(o.change, "uart", "nope.md", "x", has="no spec file")
+    n.write_bytes(b"%PDF\0\xff"); refused(o.change, "uart", str(n), "", has="not a text file"); n.write_bytes("\ufeffa\r\nb".encode()); o.change("uart", str(n), ""); assert (D / "uart/spec.md").read_bytes() == b"a\nb"
+    (D / "uart/flow.toml").write_text('owner = ["ben"]'); refused(o.change, "uart", "", "x", has="belongs to ben")
+@test("a job cut off at any point is due again, and its rounds are kept")
+def _():
+    to("rtl"); o.record("uart", "rtl", {"running": True, "tries": 1, "inputs": o.inputs("uart", "rtl")}); assert st("rtl") == "ready" and "carries on" in o.survey("uart", o.settings("uart"), o.load("uart"))["rtl"][1]
+    (D / "uart/rtl/half.sv").write_text("half"); W["rtl"] = [1, 1]; assert go() == (1, "rtl rtl") and st("rtl") == "stuck"
+@test("stop while working: this job counts as unfinished; stop after: it counts")
+def _():
+    def now(b): raise o.Stopped
+    to("rtl"); W["rtl"] = [now]; assert go() == (0, "rtl") and o.load("uart")["rtl"]["running"]; assert go() == (0, "rtl verif G1")
+    to("rtl"); W["rtl"] = [lambda b: o.STOP.write_text("after") and None]; assert go() == (0, "rtl") and st("rtl") == "done"; assert go() == (0, "verif G1")
+@test("no stage named: the one that waits; none waiting is an error")
+def _(): block(); go(); o.approve("uart"); assert lock.rev("uart") == 1; go(); o.approve("uart"); assert st("arch") == "done"; refused(o.approve, "uart", has="not waiting"); refused(o.reject, "uart", None, "x", has="not waiting")
+@test("reject at the signature redoes the contract")
+def _(): block(); go(); o.reject("uart", None, "wrong clock"); assert go() == (0, "spec")
 @test("a gate result can never be carried over to changed files")
 def _(): to("rtl"); go(); (D / "uart/rtl/t.sv").write_text("x"); assert st("verify") == "ready"; refused(o.approve, "uart", "verify", has="not waiting")
 @test("architecture changed later: rtl is due again")

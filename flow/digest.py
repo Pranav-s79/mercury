@@ -69,7 +69,7 @@ def main() -> int:
 
 if __name__ == "__main__":
     lines = [f"line {i}" for i in range(500)] + ["%Error: x"] + [f"after {i}" for i in range(500)]
-    if os.environ.get("DIGEST_SELFTEST"):
+    if sys.argv[1:] == ["--selftest"]:
         out = digest("t", 1, lines, ROOT / "runs" / "x" / "full.log")
         assert len(out) <= MAX_LINES and any("%Error" in line for line in out), out
         ok = digest("t", 0, lines, ROOT / "runs" / "x" / "full.log")

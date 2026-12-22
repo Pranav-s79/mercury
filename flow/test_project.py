@@ -80,11 +80,12 @@ def next_job():
     raise AssertionError(t)
 t = next_job(); assert "job: spec on pwm" in t
 prompt = (proj / t.split("the file ")[1].split(" and nothing")[0]).read_text(); assert "Agents propose, tools judge" in prompt and "# spec" in prompt
-for a in (("approve", "pwm", "arch"), ("go", "pwm"), ("reject", "pwm", "spec", "x")): assert run("orchestrate.py", *a)[0] == 2, a
+for a in (("approve", "pwm"), ("go", "pwm"), ("reject", "pwm", "--why", "x")): assert run("orchestrate.py", *a)[0] == 2, a
 assert run("lock.py", "sign", "pwm")[0] == 2 and run("session.py", "done", "many")[0] == 2
 (proj / "designs/pwm/contract.json").write_text('{"ports": [{"name": "o", "dir": "out"}]}'); (proj / "designs/pwm/ref/model.py").write_text("raise SystemExit(1)\n"); (proj / "docs/blocks/pwm/issues.md").write_text("# i\n- SPEC-1 [open] (2026-12-21): x\n")
 assert run("sim.py", "ref", "pwm") == (1, "ref: contract.json needs ports: a list of {name, dir, width}\n")
-(proj / "designs/pwm/contract.json").write_text('{"ports": [{"name": "o", "dir": "out", "width": 1}]}'); assert "FAIL" in run("sim.py", "ref", "pwm")[1]; (proj / "designs/pwm/ref/model.py").write_text("x=1\n")
+(proj / "designs/pwm/contract.json").write_text('{"ports": [{"name": "o", "dir": "out", "width": 1}]}'); assert "needs rules" in run("sim.py", "ref", "pwm")[1]
+(proj / "designs/pwm/contract.json").write_text('{"ports": [{"name": "o", "dir": "out", "width": 1}], "rules": [{"id": "R1", "text": "o is 1"}]}'); assert "FAIL" in run("sim.py", "ref", "pwm")[1]; (proj / "designs/pwm/ref/model.py").write_text("x=1\n")
 assert run("session.py", "done", "1234")[0] == 0; text, _ = go.communicate(timeout=60)
 assert go.returncode == 0 and "sign needs a person" in text, text
 assert json.loads((proj / "runs/runs.jsonl").read_text().splitlines()[-1])["input_tokens"] == 1234 and "set it first" in run("lock.py", "sign", "pwm")[1]
