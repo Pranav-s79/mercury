@@ -1,6 +1,7 @@
 # How agentflow works
 
-Read this once from top to bottom and you know the whole tool. The [README](../README.md) is the short version with the commands.
+Read this once from top to bottom and you know the whole tool. The [README](../README.md) is the short version with the commands. How it is built inside, with pictures, is in
+[architecture.html](architecture.html): open that file in a browser.
 
 1. [The idea](#1-the-idea)
 2. [The journey of one block](#2-the-journey-of-one-block)
@@ -135,7 +136,7 @@ Every check is a real tool with a script around it. Each has five possible answe
 | `trace` | script | Is every requirement tested? | a requirement no passing test names, or a test that names one that is gone |
 | `mutate` | script | Would the tests notice a bug? | fewer than 95% of the bugs planted in the RTL are caught |
 | `synth` | Yosys | Is it small enough, and real hardware? | too many cells, a latch, a missing module |
-| `pd` | OpenROAD (ORFS) | Does the layout meet timing, area and rules? | one seed misses |
+| `pd` | OpenROAD (ORFS) | Does the layout meet timing, area and rules? | one seed misses. Results of older RTL, settings or clock do not count |
 
 They are grouped in gates. A later gate runs only when the one before it is accepted, and every gate first checks that the signed files are untouched.
 
@@ -291,7 +292,7 @@ A check that was skipped does not count as passed. The layout is not made again,
 | `designs/<blk>/contract.json`, `ref/` | the exact version of the spec, and the model | spec agent, then signed |
 | `designs/<blk>/rtl/` | the design | RTL agent (integrator for a parent) |
 | `designs/<blk>/tb/`, `sva/` | tests and formal checks | test writer. `tb/public/` is for tests you write yourself; those are signed too |
-| `designs/<blk>/pd/` | layout settings and results | PD agent |
+| `designs/<blk>/pd/` | layout settings (`config.mk`) and results (`metrics.json`). Your own clock file `constraint.sdc`, if the clock is not a port called `clk` | PD agent; the clock file only you |
 | `docs/blocks/<blk>/decisions.md`, `issues.md` | numbered notes | agents and `make reject` |
 | `docs/blocks/<blk>/changes.md`, `metrics.json` | change requests, and the numbers of each gate | scripts only |
 | `docs/adr/` | one page per architecture choice, `0001-<blk>-...`. Two people can both get number 1; the block's name tells them apart | architecture agent |
@@ -376,7 +377,8 @@ Any program that takes a prompt can be a worker, a local model included.
 
 ## 16. What it cannot do
 
-- **Physical design** has only been tried with a throwaway design, not on a finished block, and not for a parent with its children. There is no layout-versus-schematic check yet, so G3 ends at "inconclusive".
+- **Physical design** has been run by script on the two small finished blocks of the second trial, 3 seeds each: timing, design rules and area were met. No agent has tuned a layout yet, and no parent
+  with its children has been laid out. Only the default parameters are laid out. There is no layout-versus-schematic check yet, so G3 ends at "inconclusive".
 - **No code coverage and no clock-domain-crossing check.**
 - **It is not certified** to any safety standard. It borrows habits from them: numbered requirements, a test for each, signed revisions, reasons for every skipped check.
 - **An open AI session's helper** cannot be stopped by the tool. After `make stop NOW=1` the session has to stop it.

@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How agentflow is built</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#fff,#22272b);--ink:light-dark(#101315,#e8ecef);--soft:light-dark(#465058,#a9b4bc);
+--file:light-dark(#c3ccd3,#363e45);--rule:light-dark(#b3bdc5,#3c454c);--you:light-dark(#d41c12,#ff6a5f);--on-you:light-dark(#fff,#16191c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Inter",system-ui,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;overflow-x:clip}
+header,section,footer{padding:clamp(24px,3.4vw,48px) max(5vw,16px)}
+header>*,section>*,footer>*{max-width:1080px;margin-inline:auto}
+h1,h2,h3{font-family:"Inter Tight","Inter",system-ui,"Segoe UI",sans-serif;font-weight:650;line-height:1.12;text-wrap:balance}
+h1{font-size:clamp(34px,5vw,52px);margin-block:0 14px}
+h2{font-size:clamp(24px,3vw,32px);margin-block:0 14px}
+h3{font-size:19px;margin-block:30px 6px}
+p,ul,ol{max-width:74ch;margin-block:0 14px}
+header p,section>p,section>ul,section>ol,section>h2,section>h3,header>h1{margin-inline:max(0px,calc((100% - 1080px)/2)) auto}
+.lead{font-size:20px;line-height:1.5}
+li{margin-bottom:6px}
+a{color:inherit;text-underline-offset:3px}
+code{font:.9em ui-monospace,"Cascadia Code",Consolas,monospace;overflow-wrap:anywhere}
+section:nth-of-type(even){background:var(--panel)}
+section:nth-of-type(even) figure,section:nth-of-type(even) .tab{background:var(--bg)}
+nav{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:15px}
+nav a{padding-block:6px}
+figure,.tab{background:var(--panel);border-radius:8px;padding:18px;margin-block:20px}
+figcaption{font-size:15px;color:var(--soft);max-width:80ch;margin-top:10px}
+.scroll,.tab{overflow-x:auto}
+svg{display:block;width:100%;min-width:820px;height:auto;font:13px "Inter",system-ui,"Segoe UI",sans-serif}
+svg text{fill:currentColor} svg g text{text-anchor:middle}
+svg .b{font-weight:650;font-size:14.5px}
+svg .n{font-size:13px}
+.file rect{fill:var(--file)}
+.script rect{fill:var(--ink)} .script text{fill:var(--panel)}
+.you rect{fill:var(--you)} .you text{fill:var(--on-you)}
+.agent rect{fill:var(--panel);stroke:var(--ink);stroke-width:2;stroke-dasharray:6 4}
+.l,.r{fill:none;stroke:var(--ink);stroke-width:1.6}.r{stroke:var(--you);stroke-width:2.2}.d{stroke-dasharray:5 4}
+.frame{fill:none;stroke:var(--soft);stroke-dasharray:3 4}
+.key{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:15px;padding:0;margin-block:4px 0;list-style:none;max-width:none}
+.key li{display:flex;align-items:center;gap:8px;margin:0}
+.key i{width:26px;height:16px;border-radius:3px;flex:none}
+table{border-collapse:collapse;width:100%;font-size:15px;line-height:1.45}
+th,td{text-align:left;vertical-align:top;padding:9px 14px 9px 0;border-bottom:1px solid var(--rule)}
+tr:last-child td{border-bottom:0}
+th{font-weight:650}
+td:first-child{font-weight:550}
+.grid th,.grid td{text-align:center;padding:8px 6px}.grid th:first-child,.grid td:first-child{text-align:left}
+.grid table{min-width:820px;font-size:14px}
+.grid b{display:inline-block;width:13px;height:13px;border-radius:50%;background:var(--ink)}
+.grid .hand b{background:var(--you)}
+.wide table{min-width:680px}
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+@media print{section,header{break-inside:avoid-page}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute;min-width:0" aria-hidden="true"><defs>
+<marker id="ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--ink)"/></marker>
+<marker id="red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--you)"/></marker>
+</defs></svg>
+
+<header>
+<h1>How agentflow is built</h1>
+<p class="lead">Agents write. Scripts judge. You decide. Those three never do each other's job, and they only meet in ordinary files in your git project.</p>
+<p>This page explains the inside: which part does what, what happens when you type <code>make go</code>, and why it was built this way.
+To learn how to <em>use</em> it, read <a href="HOW-IT-WORKS.md">the guide</a>. Words you do not know are explained in <a href="HOW-IT-WORKS.md#17-words-used-here">its last section</a>.</p>
+<ul class="key" aria-label="How to read the pictures">
+<li><i style="background:var(--you)"></i>you</li><li><i style="background:var(--ink)"></i>a script</li>
+<li><i style="background:var(--panel);border:2px dashed var(--ink)"></i>an AI agent</li><li><i style="background:var(--file)"></i>files and outside tools</li></ul>
+<figure><div class="scroll"><svg viewBox="0 0 960 470" role="img" aria-label="You start orchestrate.py, which runs agents through dispatch.py and checks through gate.py. All of them meet only in the project&#x27;s files.">
+<g class="you"><rect x="20" y="30" width="190" height="66" rx="5"/><text x="115" y="59.5" class="b">You</text><text x="115" y="76.5">spec, signature, yes or no</text></g>
+<g class="script"><rect x="330" y="30" width="260" height="66" rx="5"/><text x="460" y="59.5" class="b">orchestrate.py</text><text x="460" y="76.5">what is next, and may it go on?</text></g>
+<g class="script"><rect x="740" y="30" width="200" height="66" rx="5"/><text x="840" y="59.5" class="b">team.py</text><text x="840" y="76.5">who has which block</text></g>
+<polyline class="l" points="210,50 326,50" marker-end="url(#ink)"/>
+<text x="268" y="42" class="n" text-anchor="middle">make go</text>
+<polyline class="r" points="330,78 214,78" marker-end="url(#red)"/>
+<text x="268" y="96" class="n" text-anchor="middle">stops and asks</text>
+<polyline class="l" points="590,63 736,63" marker-end="url(#ink)"/>
+<text x="663" y="55" class="n" text-anchor="middle">may I have it?</text>
+<g class="script"><rect x="150" y="170" width="220" height="66" rx="5"/><text x="260" y="199.5" class="b">dispatch.py</text><text x="260" y="216.5">one agent, one job</text></g>
+<g class="script"><rect x="550" y="170" width="220" height="66" rx="5"/><text x="660" y="199.5" class="b">gate.py</text><text x="660" y="216.5">a group of checks</text></g>
+<g class="file"><rect x="810" y="170" width="130" height="66" rx="5"/><text x="875" y="199.5" class="b">GitHub</text><text x="875" y="216.5">shared copy</text></g>
+<polyline class="l" points="840,96 840,166" marker-end="url(#ink)" marker-start="url(#ink)"/>
+<text x="850" y="136" class="n" text-anchor="start">push, fetch</text>
+<polyline class="l" points="400,96 300,166" marker-end="url(#ink)"/>
+<text x="300" y="136" class="n" text-anchor="middle">work to do</text>
+<polyline class="l" points="520,96 620,166" marker-end="url(#ink)"/>
+<text x="620" y="136" class="n" text-anchor="middle">work to judge</text>
+<g class="agent"><rect x="150" y="290" width="220" height="66" rx="5"/><text x="260" y="319.5" class="b">AI agent</text><text x="260" y="336.5">a fresh one every time</text></g>
+<g class="file"><rect x="550" y="290" width="220" height="66" rx="5"/><text x="660" y="319.5" class="b">Chip tools</text><text x="660" y="336.5">Verilator, Icarus, Yosys ...</text></g>
+<polyline class="l" points="260,236 260,286" marker-end="url(#ink)"/>
+<text x="270" y="266" class="n" text-anchor="start">prompt</text>
+<polyline class="l" points="660,236 660,286" marker-end="url(#ink)"/>
+<text x="670" y="266" class="n" text-anchor="start">runs</text>
+<g class="file"><rect x="20" y="410" width="920" height="46" rx="5"/><text x="480" y="438" class="b">Files in git: spec, contract, design, tests, notes, signature, state, log</text></g>
+<polyline class="l" points="260,356 260,406" marker-end="url(#ink)"/>
+<text x="270" y="386" class="n" text-anchor="start">writes its own part</text>
+<polyline class="l" points="660,406 660,360" marker-end="url(#ink)"/>
+<text x="670" y="386" class="n" text-anchor="start">read by</text>
+<polyline class="l" points="460,410 460,100" marker-end="url(#ink)"/>
+<text x="470" y="386" class="n" text-anchor="start">fingerprints</text>
+</svg></div><figcaption>Nothing talks to an agent except one script, and no agent talks to another agent. They only meet in the files at the bottom.</figcaption></figure>
+<nav aria-label="Sections">
+<a href="#ideas">Five ideas</a><a href="#parts">The parts</a><a href="#go">make go</a><a href="#due">What is due</a><a href="#job">One agent job</a><a href="#checks">Checks and repairs</a><a href="#sign">The signature</a>
+<a href="#memory">Memory</a><a href="#team">Several people</a><a href="#crash">Stops and crashes</a><a href="#trust">Who is trusted</a><a href="#extend">Extending it</a><a href="#why">Why this way</a><a href="#limits">Known shortcuts</a></nav>
+</header>
+
+<section id="ideas">
+<h2>Five ideas explain almost everything</h2>
+<ol>
+<li><strong>A result is an exit code, not a sentence.</strong> When an agent says "done", nothing happens. A script runs the real chip tool, and only its answer counts.</li>
+<li><strong>The truth is in files.</strong> There is no server, no database and no background service. Close everything, copy the folder to another computer, type <code>make</code>, and it knows where it was.</li>
+<li><strong>Every result remembers what it was based on.</strong> If one of those files changes, the result no longer counts. That single rule handles new specs, hand edits and a teammate's changes.</li>
+<li><strong>Each job gets a new agent.</strong> It knows only what the prompt and the files tell it. That keeps it cheap, and old mistakes do not follow it around.</li>
+<li><strong>One file has one writer.</strong> Each block has its own state, signature, log and notes. Two people on two blocks never touch the same file.</li>
+</ol>
+</section>
+
+<section id="parts">
+<h2>Fourteen small scripts, each with one job</h2>
+<p>All of it is plain Python from the standard library, in <code>flow/</code>, about 3,700 lines. Only the simulation step needs an extra package (cocotb).</p>
+<figure><div class="scroll"><svg viewBox="0 0 960 400" role="img" aria-label="The Makefile starts orchestrate.py, report.py, membank.py and session.py. orchestrate.py starts dispatch.py and gate.py as separate programs.">
+<g class="file"><rect x="20" y="20" width="920" height="40" rx="5"/><text x="480" y="45" class="b">Makefile: every command is one line that calls one script</text></g>
+<g class="script"><rect x="20" y="110" width="150" height="56" rx="5"/><text x="95" y="134.5" class="b">report.py</text><text x="95" y="151.5">review, sign-off page</text></g>
+<g class="script"><rect x="200" y="110" width="150" height="56" rx="5"/><text x="275" y="134.5" class="b">membank.py</text><text x="275" y="151.5">make recall</text></g>
+<g class="script"><rect x="390" y="110" width="180" height="56" rx="5"/><text x="480" y="134.5" class="b">orchestrate.py</text><text x="480" y="151.5">go, approve, change ...</text></g>
+<g class="script"><rect x="610" y="110" width="150" height="56" rx="5"/><text x="685" y="134.5" class="b">session.py</text><text x="685" y="151.5">make job, make done</text></g>
+<g class="script"><rect x="790" y="110" width="150" height="56" rx="5"/><text x="865" y="134.5" class="b">init.py</text><text x="865" y="151.5">make new, make team</text></g>
+<polyline class="l" points="95,60 95,106" marker-end="url(#ink)"/>
+<polyline class="l" points="275,60 275,106" marker-end="url(#ink)"/>
+<polyline class="l" points="480,60 480,106" marker-end="url(#ink)"/>
+<polyline class="l" points="685,60 685,106" marker-end="url(#ink)"/>
+<polyline class="l" points="865,60 865,106" marker-end="url(#ink)"/>
+<g class="script"><rect x="20" y="230" width="130" height="52" rx="5"/><text x="85" y="252.5" class="b">team.py</text><text x="85" y="269.5">reserve, share</text></g>
+<g class="script"><rect x="165" y="230" width="130" height="52" rx="5"/><text x="230" y="252.5" class="b">lock.py</text><text x="230" y="269.5">signatures</text></g>
+<g class="script"><rect x="340" y="230" width="170" height="52" rx="5"/><text x="425" y="252.5" class="b">dispatch.py</text><text x="425" y="269.5">one job</text></g>
+<g class="script"><rect x="620" y="230" width="170" height="52" rx="5"/><text x="705" y="252.5" class="b">digest.py</text><text x="705" y="269.5">60 lines, full log</text></g>
+<polyline class="l d" points="410,166 110,226" marker-end="url(#ink)"/>
+<polyline class="l d" points="430,166 240,226" marker-end="url(#ink)"/>
+<polyline class="l" points="470,166 440,226" marker-end="url(#ink)"/>
+<polyline class="l" points="530,166 660,226" marker-end="url(#ink)"/>
+<text x="622" y="200" class="n" text-anchor="start">gate</text>
+<polyline class="l" points="510,256 616,256" marker-end="url(#ink)"/>
+<text x="563" y="248" class="n" text-anchor="middle">its check</text>
+<g class="script"><rect x="185" y="330" width="130" height="52" rx="5"/><text x="250" y="352.5" class="b">lessons.py</text><text x="250" y="369.5">wait for you</text></g>
+<g class="agent"><rect x="340" y="330" width="170" height="52" rx="5"/><text x="425" y="352.5" class="b">AI program</text><text x="425" y="369.5">or your open session</text></g>
+<g class="script"><rect x="560" y="330" width="120" height="52" rx="5"/><text x="620" y="352.5" class="b">gate.py</text><text x="620" y="369.5">G0 to G3</text></g>
+<g class="script"><rect x="700" y="330" width="110" height="52" rx="5"/><text x="755" y="352.5" class="b">sim.py</text><text x="755" y="369.5">each check</text></g>
+<g class="script"><rect x="830" y="330" width="110" height="52" rx="5"/><text x="885" y="352.5" class="b">mutate.py</text><text x="885" y="369.5">planted bugs</text></g>
+<polyline class="l" points="425,282 425,326" marker-end="url(#ink)"/>
+<polyline class="l d" points="370,282 270,326" marker-end="url(#ink)"/>
+<polyline class="l" points="670,282 630,326" marker-end="url(#ink)"/>
+<polyline class="l" points="730,282 750,326" marker-end="url(#ink)"/>
+<polyline class="l d" points="680,366 696,366" marker-end="url(#ink)"/>
+<polyline class="l" points="620,382 620,394 885,394 885,386" marker-end="url(#ink)"/>
+</svg></div><figcaption>Solid arrows start a separate program, so a crash in one cannot take the other down. Dashed arrows are ordinary imports. <code>common.py</code> (paths, exit codes, small helpers) is left out: everything uses it.</figcaption></figure>
+<p>You can tell the scripts apart by <strong>which files only they may write</strong>:</p>
+<div class="tab wide"><table>
+<thead><tr><th>Script</th><th>Decides</th><th>Is the only one that writes</th></tr></thead><tbody>
+<tr><td><code>orchestrate.py</code></td><td>which stage is next, and whether a person is needed first</td><td><code>flow/state/&lt;blk&gt;.json</code>, <code>docs/blocks/&lt;blk&gt;/changes.md</code></td></tr>
+<tr><td><code>dispatch.py</code></td><td>which worker gets the job, what it is told, whether it stayed in its area</td><td><code>flow/log/&lt;blk&gt;.jsonl</code>, one line per job</td></tr>
+<tr><td><code>gate.py</code></td><td>whether a group of checks passed as a whole</td><td><code>runs/gates.jsonl</code>, <code>runs/best/</code>, <code>docs/blocks/&lt;blk&gt;/metrics.json</code></td></tr>
+<tr><td><code>sim.py</code>, <code>mutate.py</code></td><td>whether one check passed</td><td>tool output in the run's own folder</td></tr>
+<tr><td><code>digest.py</code></td><td>which 60 lines of a log are worth reading</td><td><code>runs/&lt;id&gt;/full.log</code></td></tr>
+<tr><td><code>lock.py</code></td><td>whether the signed files are still what you signed</td><td><code>flow/lock/</code>, <code>flow/signed/</code></td></tr>
+<tr><td><code>membank.py</code></td><td>which notes fit a question</td><td>nothing, it only reads</td></tr>
+<tr><td><code>lessons.py</code></td><td>nothing; it keeps lessons until you decide</td><td><code>memory/lessons/</code></td></tr>
+<tr><td><code>team.py</code></td><td>who has which block</td><td>the markers on GitHub</td></tr>
+<tr><td><code>session.py</code></td><td>nothing; it passes jobs to an AI session you have open</td><td><code>runs/job.json</code></td></tr>
+<tr><td><code>report.py</code></td><td>READY or not, from what the others recorded</td><td><code>docs/signoff/&lt;blk&gt;.md</code></td></tr>
+<tr><td><code>init.py</code></td><td>nothing; it sets up a project, a block or a team</td><td>the starter files, once</td></tr>
+</tbody></table></div>
+<p><strong>Tool folder and project folder are separate.</strong> The tool finds the project by walking up from where you are until it sees an <code>agentflow.toml</code>. So one copy of agentflow serves many projects, and a project contains none of its code.</p>
+</section>
+
+<section id="go">
+<h2><code>make go</code> is a loop that keeps nothing in its head</h2>
+<figure><div class="scroll"><svg viewBox="0 0 960 400" role="img" aria-label="The loop of make go: look, choose, mark, do, record, and back to look. It leaves the loop when a person is needed.">
+<polyline class="l" points="855,90 855,40 95,40 95,86" marker-end="url(#ink)"/>
+<text x="475" y="32" class="n" text-anchor="middle">again, until a person is needed</text>
+<g class="script"><rect x="20" y="90" width="150" height="66" rx="5"/><text x="95" y="119.5" class="b">Look</text><text x="95" y="136.5">status of 9 stages</text></g>
+<g class="script"><rect x="210" y="90" width="150" height="66" rx="5"/><text x="285" y="119.5" class="b">Choose</text><text x="285" y="136.5">first one that is ready</text></g>
+<g class="script"><rect x="400" y="90" width="150" height="66" rx="5"/><text x="475" y="119.5" class="b">Mark</text><text x="475" y="136.5">&quot;running&quot;</text></g>
+<g class="script"><rect x="590" y="90" width="150" height="66" rx="5"/><text x="665" y="119.5" class="b">Do</text><text x="665" y="136.5">one stage</text></g>
+<g class="script"><rect x="780" y="90" width="150" height="66" rx="5"/><text x="855" y="119.5" class="b">Record</text><text x="855" y="136.5">result, fingerprint</text></g>
+<polyline class="l" points="170,123 206,123" marker-end="url(#ink)"/>
+<polyline class="l" points="360,123 396,123" marker-end="url(#ink)"/>
+<polyline class="l" points="550,123 586,123" marker-end="url(#ink)"/>
+<polyline class="l" points="740,123 776,123" marker-end="url(#ink)"/>
+<polyline class="r" points="285,156 285,216" marker-end="url(#red)"/>
+<text x="295" y="190" class="n" text-anchor="start">none is ready</text>
+<g class="you"><rect x="200" y="220" width="170" height="66" rx="5"/><text x="285" y="249.5" class="b">Stops for you</text><text x="285" y="266.5">sign, accept, or stuck</text></g>
+<polyline class="l" points="665,156 665,216" marker-end="url(#ink)"/>
+<g class="script"><rect x="580" y="220" width="170" height="66" rx="5"/><text x="665" y="249.5" class="b">dispatch or gate</text><text x="665" y="266.5">a separate program</text></g>
+<g class="file"><rect x="20" y="335" width="910" height="46" rx="5"/><text x="475" y="363" class="b">flow/state/&lt;block&gt;.json</text></g>
+<polyline class="l" points="95,335 95,160" marker-end="url(#ink)"/>
+<text x="105" y="316" class="n" text-anchor="start">read</text>
+<polyline class="l" points="475,156 475,331" marker-end="url(#ink)"/>
+<text x="485" y="316" class="n" text-anchor="start">written before the work</text>
+<polyline class="l" points="855,156 855,331" marker-end="url(#ink)"/>
+<text x="845" y="316" class="n" text-anchor="end">written after it</text>
+</svg></div><figcaption>The loop keeps nothing in memory between two rounds. That is why it can be killed at any point and carry on next month.</figcaption></figure>
+<p>Each round it looks at the files again from scratch. If you approved something, or a teammate's change came in, the next round simply sees it.</p>
+<h3>What a stage can be</h3>
+<div class="tab wide"><table>
+<thead><tr><th>Status</th><th>Means</th><th>What <code>make go</code> does</th></tr></thead><tbody>
+<tr><td>ready</td><td>everything it needs is there, and it has no valid result</td><td>runs it</td></tr>
+<tr><td>done</td><td>it passed, or you accepted it, and nothing under it changed since</td><td>goes past it</td></tr>
+<tr><td>wait</td><td>it needs you: a signature, a yes, or a reason why a skipped check is fine</td><td>stops and says what</td></tr>
+<tr><td>stuck</td><td>three rounds without a pass (<code>max_rounds</code>)</td><td>stops until <code>make retry</code></td></tr>
+<tr><td>blocked</td><td>an earlier stage, or a block inside this one, is not done</td><td>works on what is earlier</td></tr>
+<tr><td>skip</td><td>left out in <code>flow.toml</code></td><td>goes past it; the sign-off page says so</td></tr>
+</tbody></table></div>
+<p>The stages themselves are one table at the top of <code>orchestrate.py</code>: what each needs, who does it, which files it is based on, and which files it must leave behind. If an agent says it finished but those files are missing, that is a fail.</p>
+<p>Synthesis has no agent: a script can read a cell count. The <code>synth</code> role in <code>flow/roles/</code> is there for trying things by hand.</p>
+</section>
+
+<section id="due">
+<h2>What has to be redone follows from fingerprints</h2>
+<p>When a stage finishes, the tool stores a fingerprint of the files it was based on. A fingerprint is a short code calculated from the content: change one character and it is different. Next time it calculates the fingerprint again. Same code, still valid. Different code, due again.</p>
+<p>Read this table by column: <strong>change the file at the top, and every row with a dot is due again.</strong> A red dot means you are asked.</p>
+<div class="tab grid"><table>
+<thead><tr><th>Stage</th><th>spec</th><th>limits</th><th>contract: behaviour</th><th>contract: limits</th><th>model</th><th>your own tests</th><th>chosen design</th><th>RTL</th><th>tests, proofs</th><th>layout settings</th><th>layout results</th></tr></thead><tbody>
+<tr class=""><td>spec</td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr class="hand"><td>sign</td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr class=""><td>arch</td><td></td><td></td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr class=""><td>rtl</td><td></td><td></td><td><b role="img" aria-label="due again"></b></td><td></td><td></td><td></td><td><b role="img" aria-label="due again"></b></td><td></td><td></td><td></td><td></td></tr>
+<tr class=""><td>tests</td><td></td><td></td><td><b role="img" aria-label="due again"></b></td><td></td><td><b role="img" aria-label="due again"></b></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr class=""><td>verify</td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td></td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td></td><td></td></tr>
+<tr class=""><td>synth</td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td></td><td><b role="img" aria-label="due again"></b></td><td></td><td></td><td></td></tr>
+<tr class=""><td>pd</td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td></td><td><b role="img" aria-label="due again"></b></td><td></td><td><b role="img" aria-label="due again"></b></td><td></td></tr>
+<tr class=""><td>docs</td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td><b role="img" aria-label="due again"></b></td><td></td><td><b role="img" aria-label="due again"></b></td><td></td><td></td><td><b role="img" aria-label="due again"></b></td></tr>
+</tbody></table></div>
+<p>Three details make this work well in practice:</p>
+<ul>
+<li><strong>The contract is split in two.</strong> A lower size limit changes what is allowed, not what the block does. So the architecture looks again and the checks rerun, but the RTL and the tests stay.</li>
+<li><strong>A parent's fingerprints include its children.</strong> The RTL of the blocks inside counts for its checks, and their contracts count for its own RTL and tests.</li>
+<li><strong>Redoing is not starting over.</strong> The agent gets the difference between the version it worked on and the new one, plus its own earlier files. In the first trial a new spec cost 318,000 tokens, where the first build cost 498,000. In the second, a change that only one side needed cost the other side nothing.</li>
+</ul>
+</section>
+
+<section id="job">
+<h2>One agent job has eight steps, and only one is AI</h2>
+<figure><div class="scroll"><svg viewBox="0 0 960 250" role="img" aria-label="One job in eight steps: role, worker, prompt, hide, agent, borders, check, log.">
+<g class="script"><rect x="16" y="70" width="100" height="80" rx="5"/><text x="66" y="98" class="b">Role</text><text x="66" y="115">who may</text><text x="66" y="132">write what</text></g>
+<g class="script"><rect x="134" y="70" width="100" height="80" rx="5"/><text x="184" y="98" class="b">Worker</text><text x="184" y="115">strong</text><text x="184" y="132">enough?</text></g>
+<g class="script"><rect x="252" y="70" width="100" height="80" rx="5"/><text x="302" y="98" class="b">Prompt</text><text x="302" y="115">what it</text><text x="302" y="132">must know</text></g>
+<g class="script"><rect x="370" y="70" width="100" height="80" rx="5"/><text x="420" y="98" class="b">Hide</text><text x="420" y="115">what it must</text><text x="420" y="132">not see</text></g>
+<g class="agent"><rect x="488" y="70" width="100" height="80" rx="5"/><text x="538" y="98" class="b">Agent</text><text x="538" y="115">works</text><text x="538" y="132">alone</text></g>
+<g class="script"><rect x="606" y="70" width="100" height="80" rx="5"/><text x="656" y="98" class="b">Borders</text><text x="656" y="115">undo what is</text><text x="656" y="132">not its area</text></g>
+<g class="script"><rect x="724" y="70" width="100" height="80" rx="5"/><text x="774" y="98" class="b">Check</text><text x="774" y="115">a script</text><text x="774" y="132">tries it</text></g>
+<g class="script"><rect x="842" y="70" width="100" height="80" rx="5"/><text x="892" y="98" class="b">Log</text><text x="892" y="115">tokens, time,</text><text x="892" y="132">result</text></g>
+<polyline class="l" points="116,110 131,110" marker-end="url(#ink)"/>
+<polyline class="l" points="234,110 249,110" marker-end="url(#ink)"/>
+<polyline class="l" points="352,110 367,110" marker-end="url(#ink)"/>
+<polyline class="l" points="470,110 485,110" marker-end="url(#ink)"/>
+<polyline class="l" points="588,110 603,110" marker-end="url(#ink)"/>
+<polyline class="l" points="706,110 721,110" marker-end="url(#ink)"/>
+<polyline class="l" points="824,110 839,110" marker-end="url(#ink)"/>
+<polyline class="l" points="302,70 302,34 656,34 656,66" marker-end="url(#ink)"/>
+<text x="479" y="26" class="n" text-anchor="middle">every file is copied before, and compared after</text>
+<polyline class="l" points="370,176 370,190 588,190 588,176"/>
+<text x="479" y="212" class="n" text-anchor="middle">the other side&#x27;s files are out of sight in runs/.hidden/</text>
+<polyline class="l" points="744,176 744,190 824,190 824,176"/>
+<text x="784" y="212" class="n" text-anchor="middle">its word does not count</text>
+</svg></div><figcaption>Only the fifth step costs tokens. The other seven are ordinary code in <code>flow/dispatch.py</code>.</figcaption></figure>
+<h3>What goes into the prompt</h3>
+<p>The parts are in this order on purpose. The first part is the same, byte for byte, every time, so the AI company can reuse it and charge less.</p>
+<ol>
+<li>The rules, the role, what it may write, and the limits of the block.</li>
+<li>A summary of the block's notes, open issues first.</li>
+<li>What changed since this role last did this job, and whether its last run was cut off.</li>
+<li>Which check failed last, and where the log is.</li>
+<li>Lessons you kept for this role.</li>
+</ol>
+<h3>How a worker is chosen</h3>
+<p>Each role asks for high, medium or low strength. The first usable worker of that strength in <em>your</em> settings gets the job. It moves up a level when:</p>
+<ul>
+<li>the job would fill more than half of what the worker can hold;</li>
+<li>the worker ran out of room or time on this job before;</li>
+<li>two different versions of the RTL failed the checks (RTL only).</li>
+</ul>
+<p>The test writer preferably gets a worker from another maker than the one that wrote the RTL. With <code>independence = "family"</code> that is a must.</p>
+<h3>How a job can end</h3>
+<div class="tab wide"><table>
+<thead><tr><th>In the log</th><th>What happened</th><th>Exit code</th></tr></thead><tbody>
+<tr><td>no reason</td><td>stayed in its area, wrote its notes, passed its check</td><td>0 pass</td></tr>
+<tr><td><code>bounds_violation</code></td><td>changed a file outside its area. The file is put back, and a copy of what it wrote is kept in <code>runs/&lt;id&gt;/reverted/</code></td><td>1 fail</td></tr>
+<tr><td><code>check_failed:lint</code></td><td>said it was done, but its check says no</td><td>1 fail</td></tr>
+<tr><td><code>ledger_not_updated</code>, <code>ledger_malformed</code></td><td>left no notes, or notes with a double or missing number</td><td>1 fail</td></tr>
+<tr><td><code>max_turns</code>, or a time limit</td><td>ran out of room. The next try can go to a stronger worker</td><td>3 inconclusive</td></tr>
+<tr><td><code>stopped</code></td><td>you stopped it. This does not count as a try</td><td>3 inconclusive</td></tr>
+<tr><td>the program broke</td><td>no worker, no network, wrong login. Says nothing about the design, so nothing is recorded as a try</td><td>2 error</td></tr>
+</tbody></table></div>
+<h3>Using the AI session you already have open</h3>
+<p>With <code>WORKER=session</code> all eight steps stay the same. Only the "agent" in step five is a small waiting program: it writes <code>runs/job.json</code> and waits. Your session sees the job with <code>make job</code>, hands the prompt to a fresh helper of its own, and says <code>make done</code>. Then borders and checks run as always.</p>
+</section>
+
+<section id="checks">
+<h2>Checks answer, gates add up, and failures find their owner</h2>
+<p>Every check gives one of five answers. A gate runs several and combines them with a fixed rule, first match wins:</p>
+<div class="tab"><table>
+<thead><tr><th>If</th><th>The gate says</th></tr></thead><tbody>
+<tr><td>any check failed</td><td>1 fail</td></tr>
+<tr><td>any check broke down itself</td><td>2 error, and it does not count as a try</td></tr>
+<tr><td>every check was skipped</td><td>4 skipped, which is treated as an error: nothing was looked at</td></tr>
+<tr><td>some were skipped or unsure</td><td>3 inconclusive. It waits for you, and you must write why that is fine</td></tr>
+<tr><td>none of these</td><td>0 pass, and G1 and G3 keep a copy as the last good version</td></tr>
+</tbody></table></div>
+<p>So a missing tool can never look like a pass. Every gate also starts by comparing the signed files with the signature. What each check looks for is in <a href="HOW-IT-WORKS.md#6-how-work-is-judged">section 6 of the guide</a>.</p>
+<figure><div class="scroll"><svg viewBox="0 0 960 400" role="img" aria-label="Where a failed check goes: signature problems to you, lint and size to the RTL agent, weak tests to the test writer, failing tests to triage first.">
+<g class="script"><rect x="20" y="160" width="140" height="70" rx="5"/><text x="90" y="191.5" class="b">Gate fails</text><text x="90" y="208.5">G1 or G2</text></g>
+<g class="script"><rect x="260" y="20" width="210" height="50" rx="5"/><text x="365" y="50" class="b">signature</text></g>
+<g class="script"><rect x="260" y="100" width="210" height="50" rx="5"/><text x="365" y="130" class="b">lint or synth</text></g>
+<g class="script"><rect x="260" y="240" width="210" height="50" rx="5"/><text x="365" y="270" class="b">a test or a proof</text></g>
+<g class="script"><rect x="260" y="325" width="210" height="50" rx="5"/><text x="365" y="355" class="b">only trace or mutation</text></g>
+<polyline class="l" points="160,195 210,195 210,45 256,45" marker-end="url(#ink)"/>
+<polyline class="l" points="160,195 210,195 210,125 256,125" marker-end="url(#ink)"/>
+<polyline class="l" points="160,195 210,195 210,265 256,265" marker-end="url(#ink)"/>
+<polyline class="l" points="160,195 210,195 210,350 256,350" marker-end="url(#ink)"/>
+<g class="agent"><rect x="560" y="235" width="130" height="60" rx="5"/><text x="625" y="261.5" class="b">Triage agent</text><text x="625" y="278.5">whose fault?</text></g>
+<polyline class="l" points="470,265 556,265" marker-end="url(#ink)"/>
+<g class="you"><rect x="790" y="15" width="150" height="60" rx="5"/><text x="865" y="41.5" class="b">You</text><text x="865" y="58.5">only you may sign</text></g>
+<g class="agent"><rect x="790" y="95" width="150" height="60" rx="5"/><text x="865" y="130" class="b">RTL agent</text></g>
+<g class="agent"><rect x="790" y="320" width="150" height="60" rx="5"/><text x="865" y="355" class="b">Test writer</text></g>
+<polyline class="r" points="470,45 786,45" marker-end="url(#red)"/>
+<polyline class="l" points="470,125 786,125" marker-end="url(#ink)"/>
+<polyline class="l" points="470,350 786,350" marker-end="url(#ink)"/>
+<polyline class="l" points="655,235 655,145 786,145" marker-end="url(#ink)"/>
+<text x="664" y="188" class="n" text-anchor="start">the design is wrong</text>
+<polyline class="l" points="655,295 655,333 786,333" marker-end="url(#ink)"/>
+<text x="664" y="316" class="n" text-anchor="start">the test is wrong</text>
+<polyline class="r" points="595,235 595,65 786,65" marker-end="url(#red)"/>
+<text x="604" y="86" class="n" text-anchor="start">the contract is wrong</text>
+</svg></div><figcaption>Red is where a person comes in. The loop ends after three rounds without a pass, or when the token budget is used up.</figcaption></figure>
+<h3>Four checks that do more than run a tool</h3>
+<ul>
+<li><strong>Ports.</strong> After lint, Yosys reads the RTL and lists its real ports. They must match the signed contract in name, direction and width, at every parameter set.</li>
+<li><strong>Every requirement has a test.</strong> A test names the requirements it covers (R1, R2 ...) in its description. The script compares both lists: no requirement without a test, no test for a requirement that is gone.</li>
+<li><strong>Layout results are tied to the design.</strong> Each result carries a fingerprint of the RTL, settings and clock it was made from. Results of an older version are named and not counted. The module, files, platform and clock come from what you signed, and win over anything the layout agent writes in its settings.</li>
+<li><strong>Planted bugs.</strong> The script makes up to 80 copies of the RTL with one small bug each and runs the tests on them, several at a time. A copy that survives is compared with the original by formal proof. If the two can never differ, it was no bug and is not counted.</li>
+</ul>
+<p><strong>Why agents never see whole logs.</strong> Whatever an agent reads once, it pays for again at each later step. <code>digest.py</code> stands between every tool and every reader: the full log goes to a file, and at most 60 lines come out.</p>
+</section>
+
+<section id="sign">
+<h2>Your signature is a fingerprint of the contract</h2>
+<p>Everything after the signature is built on it, so it holds more than a name:</p>
+<ul>
+<li><strong>The fingerprint of each signed file:</strong> spec, limits, contract, model, and the tests you wrote yourself. Change one, and every gate refuses until you sign again.</li>
+<li><strong>A copy of the spec, limits and contract</strong> in <code>flow/signed/&lt;blk&gt;/rev2/</code>. That is how the review shows only what is new, and how an agent is told what changed.</li>
+<li><strong>Which unclear lines you have seen.</strong> If an agent later finds another one, or marks one as settled by itself, you still get to see it.</li>
+<li><strong>The ports of the blocks next to it,</strong> as they were that day. When a neighbour signs different ports, the tool notices and asks you: does this block still fit?</li>
+</ul>
+<p>The tool refuses to sign while an agent is working in the folder. So an agent cannot sign for you, and neither can a helper of your open session.</p>
+</section>
+
+<section id="memory">
+<h2>Agents forget, files remember</h2>
+<figure><div class="scroll"><svg viewBox="0 0 960 360" role="img" aria-label="Notes flow from agents into files. A summary is pushed into each prompt, a search pulls the rest, and lessons wait for a person.">
+<g class="file"><rect x="330" y="20" width="300" height="60" rx="5"/><text x="480" y="46.5" class="b">Numbered notes in files</text><text x="480" y="63.5">decisions, issues, changes, contracts, pages</text></g>
+<g class="script"><rect x="330" y="140" width="300" height="60" rx="5"/><text x="480" y="166.5" class="b">membank.py</text><text x="480" y="183.5">builds a search index from them, each time</text></g>
+<polyline class="l" points="480,80 480,136" marker-end="url(#ink)"/>
+<g class="agent"><rect x="330" y="280" width="300" height="60" rx="5"/><text x="480" y="306.5" class="b">AI agent</text><text x="480" y="323.5">starts empty</text></g>
+<polyline class="l" points="330,170 260,170 260,310 326,310" marker-end="url(#ink)"/>
+<text x="250" y="230" class="n" text-anchor="end">pushed: this block&#x27;s notes,</text>
+<text x="250" y="248" class="n" text-anchor="end">open issues first,</text>
+<text x="250" y="266" class="n" text-anchor="end">6,000 characters at most</text>
+<polyline class="l" points="560,280 560,204" marker-end="url(#ink)" marker-start="url(#ink)"/>
+<text x="570" y="238" class="n" text-anchor="start">pulled: make recall,</text>
+<text x="570" y="256" class="n" text-anchor="start">3,000 characters at most</text>
+<polyline class="l" points="630,325 930,325 930,50 634,50" marker-end="url(#ink)"/>
+<text x="920" y="230" class="n" text-anchor="end">writes new notes</text>
+<g class="you"><rect x="20" y="20" width="200" height="60" rx="5"/><text x="120" y="46.5" class="b">Lessons wait for you</text><text x="120" y="63.5">make lessons</text></g>
+<polyline class="r" points="60,80 60,335 326,335" marker-end="url(#red)"/>
+<text x="70" y="328" class="n" text-anchor="start">only what you kept</text>
+</svg></div><figcaption>The left side is what an agent gets without asking. The right side is what it can ask for.</figcaption></figure>
+<p>Every note has a number, like <code>DEC-3</code> or <code>uart/RTL-1</code>. Notes point to each other by number. When a decision was replaced, a search shows the old one together with a pointer to the new one, so nobody follows an outdated decision.</p>
+<p>There is no stored index that could be out of date: each search reads the files and builds the index in memory, with the search engine inside Python's SQLite. A version that followed links like a map was built and tested too. It was no better, so it was dropped (<a href="../ideas/membank.md">the numbers</a>).</p>
+</section>
+
+<section id="team">
+<h2>Several people, one block each, with GitHub as the referee</h2>
+<p>This is off until <code>agentflow.toml</code> says <code>team = "origin"</code>. Then every command that changes a block first makes sure that you have it.</p>
+<figure><div class="scroll"><svg viewBox="0 0 960 470" role="img" aria-label="Ana reserves uart. Bo is refused and takes fifo. Ana shares: her work and the free marker arrive together. Bo can now take uart.">
+<g class="file"><rect x="20" y="15" width="220" height="40" rx="5"/><text x="130" y="40" class="b">Ana&#x27;s folder</text></g>
+<g class="file"><rect x="370" y="15" width="220" height="40" rx="5"/><text x="480" y="40" class="b">GitHub</text></g>
+<g class="file"><rect x="720" y="15" width="220" height="40" rx="5"/><text x="830" y="40" class="b">Bo&#x27;s folder</text></g>
+<polyline class="l d" points="130,55 130,455"/>
+<polyline class="l d" points="480,55 480,455"/>
+<polyline class="l d" points="830,55 830,455"/>
+<text x="140" y="92" class="n" text-anchor="start">make go BLK=uart</text>
+<polyline class="l" points="130,102 476,102" marker-end="url(#ink)"/>
+<text x="305" y="120" class="n" text-anchor="middle">marker 1: Ana has uart</text>
+<text x="820" y="152" class="n" text-anchor="end">make go BLK=uart</text>
+<polyline class="l" points="830,162 484,162" marker-end="url(#ink)"/>
+<polyline class="r" points="480,192 826,192" marker-end="url(#red)"/>
+<text x="655" y="210" class="n" text-anchor="middle">refused: Ana has uart since 09:12</text>
+<text x="820" y="242" class="n" text-anchor="end">make go BLK=fifo</text>
+<polyline class="l" points="830,252 484,252" marker-end="url(#ink)"/>
+<text x="655" y="270" class="n" text-anchor="middle">marker 1: Bo has fifo</text>
+<text x="140" y="302" class="n" text-anchor="start">make share BLK=uart</text>
+<polyline class="l" points="130,312 476,312" marker-end="url(#ink)"/>
+<text x="305" y="330" class="n" text-anchor="middle">one push, all or nothing:</text>
+<text x="305" y="347" class="n" text-anchor="middle">her work + marker 2: uart is free</text>
+<text x="820" y="380" class="n" text-anchor="end">make go BLK=uart</text>
+<polyline class="l" points="830,390 484,390" marker-end="url(#ink)"/>
+<polyline class="l" points="480,420 826,420" marker-end="url(#ink)"/>
+<text x="655" y="438" class="n" text-anchor="middle">Ana&#x27;s work comes in + marker 3: Bo has uart</text>
+</svg></div><figcaption>The marker is a tiny commit on GitHub that is not on any branch. It never shows up as a file, so it can never cause a merge conflict.</figcaption></figure>
+<h3>Two people at the same second</h3>
+<figure><div class="scroll"><svg viewBox="0 0 960 210" role="img" aria-label="Two people build a new marker on the same old one. GitHub accepts the first and refuses the second.">
+<g class="file"><rect x="40" y="75" width="200" height="60" rx="5"/><text x="140" y="101.5" class="b">Marker 2</text><text x="140" y="118.5">uart is free</text></g>
+<g class="file"><rect x="400" y="20" width="220" height="60" rx="5"/><text x="510" y="46.5" class="b">Marker 3, from Bo</text><text x="510" y="63.5">arrives first</text></g>
+<g class="file"><rect x="400" y="130" width="220" height="60" rx="5"/><text x="510" y="156.5" class="b">Marker 3, from Ana</text><text x="510" y="173.5">arrives a moment later</text></g>
+<polyline class="l" points="240,95 396,50" marker-end="url(#ink)"/>
+<polyline class="l" points="240,115 396,160" marker-end="url(#ink)"/>
+<text x="318" y="52" class="n" text-anchor="middle">built on</text>
+<text x="318" y="164" class="n" text-anchor="middle">built on</text>
+<polyline class="l" points="620,50 736,50" marker-end="url(#ink)"/>
+<polyline class="r" points="620,160 736,160" marker-end="url(#red)"/>
+<g class="script"><rect x="740" y="20" width="200" height="60" rx="5"/><text x="840" y="46.5" class="b">Accepted</text><text x="840" y="63.5">Bo has uart</text></g>
+<g class="you"><rect x="740" y="130" width="200" height="60" rx="5"/><text x="840" y="156.5" class="b">Refused</text><text x="840" y="173.5">not built on the newest</text></g>
+</svg></div><figcaption>Git already refuses a push that is not built on the newest version. The reservation needs no server of its own because it leans on that one rule.</figcaption></figure>
+<h3>Where it is kept</h3>
+<div class="tab wide"><table>
+<thead><tr><th>Name in git</th><th>Where</th><th>Purpose</th></tr></thead><tbody>
+<tr><td><code>refs/agentflow/blocks/&lt;blk&gt;</code></td><td>GitHub</td><td>who has the block, since when, why, and which commit is the newest shared work</td></tr>
+<tr><td><code>refs/agentflow/asks/&lt;blk&gt;/&lt;id&gt;</code></td><td>GitHub</td><td>a change someone asked for: the reason, the new spec, and the old spec it was written on</td></tr>
+<tr><td><code>refs/worktree/agentflow/&lt;blk&gt;</code></td><td>your folder only</td><td>your proof that the marker on GitHub is yours. A name alone proves nothing: two folders can have the same git name</td></tr>
+<tr><td><code>refs/worktree/agentflow-next/&lt;blk&gt;</code></td><td>your folder only</td><td>written just before a push. If the connection drops after GitHub said yes, the tool still knows it worked</td></tr>
+</tbody></table></div>
+<ul>
+<li><strong>Work and marker travel in one push</strong> (<code>git push --atomic</code>). Someone who lost a block cannot push over the new holder, because their marker is refused and so is everything with it.</li>
+<li><strong>A new spec is merged, not pasted.</strong> The request carries the old version too. So lines the holder wrote meanwhile stay, and if both changed the same line, a person decides.</li>
+<li><strong>What others wrote is checked before use.</strong> Anyone who can push can write a marker, so every field must look as expected. A forged one is refused.</li>
+<li><strong>GitHub checks again.</strong> <code>make recheck</code> runs everything on record as passed, on GitHub's own machine.</li>
+</ul>
+</section>
+
+<section id="crash">
+<h2>You can stop or lose it at any point</h2>
+<figure><div class="scroll"><svg viewBox="0 0 960 330" role="img" aria-label="The process tree: make go holds one lock, the job holds another, the agent and everything it starts is one group that can be ended together.">
+<rect class="frame" x="15" y="20" width="250" height="215" rx="8"/>
+<rect class="frame" x="315" y="20" width="250" height="215" rx="8"/>
+<rect class="frame" x="615" y="20" width="330" height="215" rx="8"/>
+<g class="script"><rect x="40" y="65" width="200" height="60" rx="5"/><text x="140" y="91.5" class="b">make go</text><text x="140" y="108.5">orchestrate.py</text></g>
+<g class="script"><rect x="340" y="65" width="200" height="60" rx="5"/><text x="440" y="91.5" class="b">One job</text><text x="440" y="108.5">dispatch.py</text></g>
+<g class="agent"><rect x="640" y="65" width="280" height="60" rx="5"/><text x="780" y="91.5" class="b">The agent</text><text x="780" y="108.5">and every tool it starts</text></g>
+<polyline class="l" points="240,95 336,95" marker-end="url(#ink)"/>
+<polyline class="l" points="540,95 636,95" marker-end="url(#ink)"/>
+<text x="290" y="86" class="n" text-anchor="middle">starts</text>
+<text x="590" y="86" class="n" text-anchor="middle">starts</text>
+<text x="140" y="45" class="n" text-anchor="middle">group 1</text>
+<text x="440" y="45" class="n" text-anchor="middle">group 2</text>
+<text x="780" y="45" class="n" text-anchor="middle">group 3</text>
+<g class="file"><rect x="40" y="165" width="200" height="46" rx="5"/><text x="140" y="193" class="b">runs/.orchestrate.lock</text></g>
+<g class="file"><rect x="340" y="165" width="200" height="46" rx="5"/><text x="440" y="193" class="b">runs/.dispatch.lock</text></g>
+<polyline class="l" points="140,125 140,161" marker-end="url(#ink)"/>
+<polyline class="l" points="440,125 440,161" marker-end="url(#ink)"/>
+<text x="150" y="149" class="n" text-anchor="start">holds</text>
+<text x="450" y="149" class="n" text-anchor="start">holds</text>
+<text x="780" y="224" class="n" text-anchor="middle">make lint, make sim, simulators ...</text>
+<g class="you"><rect x="40" y="268" width="200" height="46" rx="5"/><text x="140" y="296" class="b">make stop NOW=1</text></g>
+<polyline class="r" points="240,291 440,291 440,239" marker-end="url(#red)"/>
+<text x="450" y="262" class="n" text-anchor="start">&quot;finish up&quot;, 20 seconds</text>
+<polyline class="r" points="540,200 780,200 780,129" marker-end="url(#red)"/>
+<text x="660" y="192" class="n" text-anchor="middle">ends at once</text>
+</svg></div><figcaption>Each dashed frame is a process group. Ending a group ends everything in it, so no forgotten tool can change your files later.</figcaption></figure>
+<p>A lock here is held by the running program itself, not by the file. When the program dies, the lock is gone, so you never have to delete one by hand.</p>
+<div class="tab wide"><table>
+<thead><tr><th>What happens</th><th>What catches it</th></tr></thead><tbody>
+<tr><td><code>make stop</code></td><td>a note in <code>runs/.stop</code>, read between two jobs</td></tr>
+<tr><td><code>make stop NOW=1</code>, Ctrl-C, closed terminal</td><td>all three take the same path: the agent's whole group is ended, hidden files come back, borders are checked, the job is logged as stopped</td></tr>
+<tr><td><code>make go</code> is killed outright</td><td>the job notices within a second that its parent is gone, and does the same tidying up</td></tr>
+<tr><td>everything dies at once, for example a power cut</td><td><code>runs/.active.json</code> is still there. The next command sees it, ends an agent that lives on, brings hidden files back and logs the job</td></tr>
+<tr><td>power cut while state is being written</td><td>it is written to a second file and then swapped in, so it is the old one or the new one, never half</td></tr>
+</tbody></table></div>
+<p>After a crash, files changed outside the agent's area are named but not undone. By then you may have edited them yourself.</p>
+</section>
+
+<section id="trust">
+<h2>Nobody is trusted more than needed</h2>
+<div class="tab wide"><table>
+<thead><tr><th>Who</th><th>Is not trusted with</th><th>What stops it</th><th>How strong</th></tr></thead><tbody>
+<tr><td>An agent</td><td>judging its own work</td><td>scripts run the checks after it is gone</td><td>strong</td></tr>
+<tr><td>An agent</td><td>files outside its area</td><td>every file is compared before and after</td><td>strong for files in the project. Files outside the project, and ones git ignores, are not watched</td></tr>
+<tr><td>An agent</td><td>approving, signing</td><td>refused while any job is out</td><td>strong for the commands</td></tr>
+<tr><td>The layout agent</td><td>an easier clock, or old results</td><td>the clock comes from the signed limits, and each result carries a fingerprint</td><td>medium: the results sit in a file that this agent can write to</td></tr>
+<tr><td>A test writer</td><td>seeing the RTL, and the other way round</td><td>the files are moved away</td><td>medium: moved, not locked. One that goes looking could find them</td></tr>
+<tr><td>A project you cloned</td><td>choosing which programs run as workers</td><td>workers come only from your own settings file</td><td>strong. But its Makefile, RTL and tests are code, and working in it runs them</td></tr>
+<tr><td>A teammate</td><td>saying "it passed"</td><td>GitHub runs it again</td><td>strong, once the main branch is protected</td></tr>
+<tr><td>A git name</td><td>proving who someone is</td><td>code owners on GitHub, which ask the real account</td><td>without that setting: weak</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="extend">
+<h2>Changing it means changing one place</h2>
+<div class="tab wide"><table>
+<thead><tr><th>You want</th><th>Change</th></tr></thead><tbody>
+<tr><td>another AI program, or a local model</td><td>a <code>[backends.x]</code> entry in <code>~/.config/agentflow/tiers.toml</code>, and its name in a strength list. Anything that takes a prompt works</td></tr>
+<tr><td>an agent to work differently</td><td>its page in <code>flow/roles/</code>. The top lines say what it may write, what is hidden from it, how strong it must be and which check it must pass; the rest is its instructions</td></tr>
+<tr><td>another check</td><td>a function that takes the block's name and returns an exit code, plus one entry in the <code>CHECKS</code> table in <code>gate.py</code>. If its failures belong to someone in particular, add it to <code>repair()</code> in <code>orchestrate.py</code></td></tr>
+<tr><td>another stage</td><td>one line in the <code>STAGES</code> table in <code>orchestrate.py</code>, and a role or gate that does it</td></tr>
+<tr><td>other limits or stop points</td><td>no code: <code>constraints.toml</code> and <code>flow.toml</code> of the block</td></tr>
+</tbody></table></div>
+<p>After any change run <code>make selftest</code>. It takes about a minute and uses no AI: small stand-in programs play the agents, including ones that cheat, crash and write where they should not. The chip tools in it are the real ones.</p>
+</section>
+
+<section id="why">
+<h2>Why it is built this way</h2>
+<p>Each choice had an alternative. Where it was tried, the numbers are in the linked note.</p>
+<div class="tab wide"><table>
+<thead><tr><th>Chosen</th><th>Instead of</th><th>Because</th></tr></thead><tbody>
+<tr><td>A script decides what is next</td><td>an AI that manages the other AIs</td><td>the order is known, a script does it the same way each time, and it costs no tokens (<a href="../ideas/orchestrator.md">note</a>)</td></tr>
+<tr><td>Different agents for RTL and tests</td><td>one agent that does both</td><td>whoever wrote the RTL tests what they built, not what you asked for (<a href="../ideas/two-agents.md">note</a>)</td></tr>
+<tr><td>A new agent per job</td><td>swapping a full agent for a fresh one halfway</td><td>the swap cost about as much as it saved (<a href="../ideas/context.md">note</a>)</td></tr>
+<tr><td>Search in notes</td><td>a memory you walk through as a map</td><td>no better on 60 test questions (<a href="../ideas/membank.md">note</a>)</td></tr>
+<tr><td>Fingerprints of content</td><td>file dates</td><td>git changes dates all the time, content not (<a href="../ideas/change-and-resume.md">note</a>)</td></tr>
+<tr><td>Markers in the team's own git</td><td>a server, or a lock file in the project</td><td>nothing extra to run, and no merge conflicts (<a href="../ideas/team.md">note</a>)</td></tr>
+<tr><td>Lessons wait for a person</td><td>agents teaching each other directly</td><td>in the first trial an agent wrote down a lesson that was false (<a href="../ideas/change-and-resume.md">note</a>)</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="limits">
+<h2>Shortcuts taken on purpose</h2>
+<p>These are fine today and have a known way out. In the code most are marked with the word <code>ponytail</code>.</p>
+<div class="tab wide"><table>
+<thead><tr><th>Shortcut</th><th>Bites when</th><th>Way out</th></tr></thead><tbody>
+<tr><td>One agent at a time per folder</td><td>you want two blocks at once on one machine</td><td>use two clones, that works today</td></tr>
+<tr><td>Files are moved away from an agent, not locked</td><td>an agent goes looking for them</td><td>run each role in its own container</td></tr>
+<tr><td>At most 80 planted bugs, picked at random but always the same ones</td><td>a block is large</td><td><code>mutate.py --max 0</code> plants them all</td></tr>
+<tr><td>The proof that a planted bug changes nothing assumes registers start at 0</td><td>a register has no reset, and that matters</td><td>none yet; such a bug is left out of the count</td></tr>
+<tr><td>Shared RTL packages are read in order of name</td><td>one package uses another that comes later in the alphabet</td><td>rename it, or sort by use</td></tr>
+<tr><td>The layout is made at the design's default parameters only</td><td>you need a layout for each size</td><td>a separate block per size, or run every set of <code>[sim] params</code> in <code>run_orfs.sh</code></td></tr>
+<tr><td>No layout-versus-schematic check</td><td>you want G3 to say "pass"; today it ends at inconclusive</td><td>add it once the layout tool reports that number</td></tr>
+</tbody></table></div>
+<p>What it cannot do at all is listed in <a href="HOW-IT-WORKS.md#16-what-it-cannot-do">section 16 of the guide</a>.</p>
+</section>
+</body>
+</html>

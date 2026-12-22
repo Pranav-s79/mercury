@@ -5,6 +5,8 @@ person has to decide. It runs from the AI session you already have open, or with
 
 **[How it works](docs/HOW-IT-WORKS.md)** explains the whole tool, step by step, with a real example.
 
+**[Architecture](docs/architecture.html)** shows how it is built inside, with pictures. GitHub shows that file as code, so open it from your copy in a browser.
+
 ## Start
 
 Once per machine: [the setup](#setup-wsl2-ubuntu-2404). Once per project, from inside WSL, with this folder cloned next to it:
