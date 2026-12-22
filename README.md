@@ -40,6 +40,8 @@ anything is approved. Or run `make go BLK=fifo` yourself.
 | Join (once per person) | `git clone`, then `python3 <agentflow folder>/flow/init.py project .` |
 | Hand in your work and free the block | `make share BLK=x` (`KEEP=1` to go on with it) |
 | Get what others shared | `make sync` |
+| Answer someone who asks for a change to your block | `make review BLK=x` shows it with an id; then `make change BLK=x ASK=id`, or `make reject BLK=x ASK=id WHY="..."` |
+| Move the project to a newer agentflow | get it, run `make team` again, commit and push |
 | Take over a block from someone who is away | `make take BLK=x WHY="the reason"` |
 
 A block is reserved for you as soon as you work on it. If someone else has it, `make change` passes your request on to them.
@@ -65,6 +67,6 @@ make versions                          # lists what is installed
 
 ## Working on the tool itself
 
-- `make selftest` tests the whole tool in about 30 seconds, without AI. `make agents-check BLK=t1-uart` shows which worker each role would get, and that no model is named outside `flow/tiers.toml`.
+- `make selftest` tests the whole tool in under a minute, without AI. `make agents-check BLK=t1-uart` shows which worker each role would get, and that no model is named outside `flow/tiers.toml`.
 - What was tried, kept and dropped: [ideas/](ideas/README.md).
 - [spec/](spec/agentflow-build-spec.md) is the plan for comparing ways to run agents on the test block `t1-uart`. No agent role runs on it until Pranav says go.

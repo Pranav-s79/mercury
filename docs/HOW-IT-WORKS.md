@@ -223,6 +223,7 @@ say what has to change. Until then your block does not count as signed. Your sig
 ## 12. Several people at once
 
 One person per block, as many blocks at once as you like. Everybody has their own copy of the project and shares through one GitHub repository.
+Tried with two AI sessions on two connected blocks, with a change to the connection halfway: [what happened](../ideas/team.md#what-the-trial-changed).
 
 **Setting it up.** One person runs `make team LEAD=@their-github-name` in the project, commits and pushes. The others clone it and run `python3 <agentflow>/flow/init.py project .` once.
 
@@ -326,7 +327,7 @@ One file per block or per lesson everywhere, so two people on two blocks never c
 | `flow/roles/` | one page of instructions per kind of agent |
 | `flow/tiers.toml` | which AI programs exist, by strength. The only file that names a model |
 | `env/` | installs the chip tools, in fixed versions |
-| `tests/` | tests of the tool itself: `make selftest`, about 30 seconds, no AI and no tokens |
+| `tests/` | tests of the tool itself: `make selftest`, under a minute, no AI and no tokens |
 | `ideas/` | what was tried to make the tool better, what was dropped and why |
 | `designs/t1-uart/`, `spec/` | the test block and plan for comparing ways to run agents |
 
